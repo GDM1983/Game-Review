@@ -622,7 +622,7 @@ const FORMATS = {
   multi:{label:'Multi-day', short:'Multi-day'},
   od:{label:'One-day (50 overs)', short:'One-day', blocks:['1–10','11–20','21–30','31–40','41–50'], balls:[60,60,60,60,60],
       phases:[['Powerplay 1–10',[0]],['Middle 11–40',[1,2,3]],['Death 41–50',[4]]]},
-  t20:{label:'T20', short:'T20', pp:4, surgeFrom:13, cuts:['8','12']},
+  t20:{label:'T20', short:'T20', pp:4, surgeFrom:11, cuts:['10','15']},
 };
 const FORMAT_KEYS = ['multi','od','t20'];
 function fmtOf(g){ return FORMATS[g && g.format] ? g.format : 'multi'; }
@@ -1261,6 +1261,13 @@ function obTotalInner(side){
   const t = sideTotal(G(), side);
   return `<div class="ob-lbl">Total</div><div>${t.n?ballsToOvers(t.b):'–'}</div><div>${t.n?t.r:'–'}</div><div>${t.n?t.w:'–'}</div><div>${t.n?t.dots:'–'}</div><div>${t.n?t.fours:'–'}</div><div>${t.n?t.sixes:'–'}</div><div class="ob-pct">${dotPct(t)}</div><div class="ob-pct">${bndPct(t)}</div><div class="ob-pct">${t.n?rateOf(side,t):'–'}</div>`;
 }
+/* T20: the powerplay (overs 1–4) and the Power Surge together, shown above the two rows that make them up */
+function psSegs(g, side){ const x = g.t20[side]; if(!parseInt(x.surge)) return []; return segs(g, side).filter(s=>s.key==='pp' || s.surge); }
+function obPsInner(side){
+  const g = G(), ss = psSegs(g, side); if(!ss.length) return '';
+  const t = sumBlocks(ss.map(s=>s.data), ss.map(s=>s.balls));
+  return `<div class="ob-lbl">PP + Surge</div><div>${t.n?ballsToOvers(t.b):'–'}</div><div>${t.n?t.r:'–'}</div><div>${t.n?t.w:'–'}</div><div>${t.n?t.dots:'–'}</div><div>${t.n?t.fours:'–'}</div><div>${t.n?t.sixes:'–'}</div><div class="ob-pct">${dotPct(t)}</div><div class="ob-pct">${bndPct(t)}</div><div class="ob-pct">${t.n?rateOf(side,t):'–'}</div>`;
+}
 function setBlock(side, key, field, val){ const g=G(); const s = segAt(g, side, key); if(!s) return; s.data[field]=val; touchGame(g); live(); }
 function obTable(g, side){
   const ss = segs(g, side);
@@ -1270,6 +1277,7 @@ function obTable(g, side){
     ${fmtOf(g)==='t20' ? t20Controls(g, side) : ''}
     <div class="ob-row ob-head"><div>Overs</div><div>Ov</div><div>Runs</div><div>W</div><div>Dots</div><div>4s</div><div>6s</div><div>Dot %</div><div>4s/6s %</div><div>${rateLbl(side)}</div></div>
     ${ss.map(s=>{ const key=rkey(g,side,s.key), res=(g.sessionResults||{})[key]||''; return `<div class="ob-row${s.surge?' surge':''}" id="cell-${key}" data-res="${res}"><div class="ob-lbl"><button class="sr-dot" onclick="cycleSessResult('${key}')" title="Result: tap for won, again for even, again for lost" aria-label="Block result: ${res||'not set'}"></button>${s.lbl}</div>${f(s,'overs','Overs')}${f(s,'runs','Runs')}${f(s,'wkts','Wickets')}${f(s,'dots','Dots')}${f(s,'fours','Fours')}${f(s,'sixes','Sixes')}<div class="ob-calc" data-live="obCalc" data-arg="${side}:${s.key}">${obCalcInner(side+':'+s.key)}</div></div>`; }).join('')}
+    ${fmtOf(g)==='t20' && psSegs(g, side).length ? `<div class="ob-row ob-total ob-ps" data-live="obPs" data-arg="${side}">${obPsInner(side)}</div>` : ''}
     <div class="ob-row ob-total" data-live="obTotal" data-arg="${side}">${obTotalInner(side)}</div>
   </div>`;
 }
@@ -1429,6 +1437,8 @@ function ltdSeasonRows(games, f){
   } else {
     blocks = T20_GROUPS.map(([k,lbl])=>mk(lbl, s=>s.grp===k, false)).filter(r=>r.bat.n||r.bowl.n||r.res.won||r.res.even||r.res.lost);
     phases = [];
+    const ps = {}; ['bat','bowl'].forEach(sd=>{ const list = gs.filter(g=>parseInt(g.t20[sd].surge)).flatMap(g=>segs(g, sd).filter(s=>s.grp==='pp' || s.grp==='surge')); ps[sd] = sumBlocks(list.map(s=>s.data), list.map(s=>s.balls)); });
+    if(ps.bat.n || ps.bowl.n) phases = [{lbl:'Powerplay 1–4 + Surge (all fielding-restricted overs)', bat:ps.bat, bowl:ps.bowl, res:{won:0, even:0, lost:0}, phase:true}];
   }
   if(!blocks.some(r=>r.bat.n||r.bowl.n||r.res.won||r.res.even||r.res.lost)) return null;
   return {f, blocks, phases, games: gs, surge: f==='t20' ? surgeTiming(gs) : null};
@@ -1454,7 +1464,7 @@ function ltdSeasonPanel(x){
     <div class="table-wrap"><table class="stat-table">
       <thead><tr><th></th><th colspan="3" style="text-align:center">Blocks</th><th colspan="4" style="text-align:center;${bl}">QLD batting</th><th colspan="4" style="text-align:center;${bl}">QLD bowling</th></tr>
       <tr><th>${x.f==='t20'?'Phase':'Overs'}</th><th>Won</th><th>Even</th><th>Lost</th><th style="${bl}">S/R</th><th>Wkts lost</th><th>Dot %</th><th>4s/6s %</th><th style="${bl}">E/R</th><th>Wkts taken</th><th>Dot %</th><th>4s/6s %</th></tr></thead>
-      <tbody>${x.blocks.map(row).join('')}${x.phases.map(row).join('')}</tbody>
+      <tbody>${x.f==='t20' ? x.phases.map(row).join('')+x.blocks.map(row).join('') : x.blocks.map(row).join('')+x.phases.map(row).join('')}</tbody>
     </table></div>
     ${surgeText(x.surge)?`<div class="muted" style="margin-top:10px;font-size:12.5px;">${esc(surgeText(x.surge))}</div>`:''}
   </div>`;
@@ -1874,6 +1884,7 @@ const LIVE = {
   pKpi: a=>playerKpiInner(a),
   teamKpi: k=>teamKpiInner(k),
   obTotal: sd=>obTotalInner(sd),
+  obPs: sd=>obPsInner(sd),
   catchPct: k=>catchPctFor(k),
   fldTotal: ()=>fieldingRowsInner(),
   batSeason: id=>{ const b=G().batters.find(x=>x.id===id); if(!b||!pkey(b.name)) return ''; const p=battingSeason(fmtSeason(S(), fmtOf(G()))).find(x=>x.key===pkey(b.name)); return p?`${esc(FORMATS[fmtOf(G())].short)} season to date: <b>${p.runs} runs</b> from ${plural(p.inns,'innings','innings')}, average ${f2(p.avg)}, S/R ${f1(p.sr)}, ${p.fifties} × 50+, ${p.hundreds} × 100+`:''; },
@@ -4681,6 +4692,42 @@ function fieldingTotals(games){
   return t;
 }
 function catchPct(taken, dropped){ return taken+dropped ? Math.round(taken/(taken+dropped)*100)+'%' : '–'; }
+/* ---- Fielding from the scorecard: no analyst needed ----
+   Everything here is read from the opposition's batting scorecard: how each wicket fell, who took the catches, run outs
+   and stumpings, extras and boundaries conceded. Dropped catches and misfields are not on a scorecard, so those stay as
+   an optional count the coach enters. */
+function scModeOf(how){ const h = (how||'').trim().toLowerCase(); if(!h || /^not out|^did not/.test(h)) return '';
+  if(/^c&b/.test(h)) return 'cb'; if(/^c:/.test(h)) return 'c'; if(/^st:/.test(h)) return 'st'; if(/^run out/.test(h)) return 'ro';
+  if(/^lbw/.test(h)) return 'lbw'; if(/^b:/.test(h)) return 'b'; if(/^hit wicket/.test(h)) return 'hw'; if(/^retired|obstruct|handled|timed/.test(h)) return 'oth'; return ''; }
+function fieldingFromScorecards(games){
+  const t = {inns:0, wkts:0, c:0, cb:0, st:0, ro:0, b:0, lbw:0, hw:0, oth:0, wd:0, nb:0, lb:0, by:0, extras:0, fours:0, sixes:0, runs:0, balls:0, fielders:{}};
+  const addF = (name, k)=>{ const nm = (name||'').trim(); if(!nm) return; const key = pkey(bbbMatchName(nm, nm)); const e = t.fielders[key] = t.fielders[key] || {name:nm, c:0, ro:0, st:0}; e[k]++; };
+  games.forEach(g=>['o1','o2'].forEach(j=>{ const sc = (g.scorecards||{})[j]; if(!sc || !sc.bat) return;
+    t.inns++; t.runs += +sc.runs||0; if(sc.overs) t.balls += oversToBalls(sc.overs);
+    const ex = sc.extras || {}; t.extras += +ex.total||0; t.wd += +ex.wd||0; t.nb += +ex.nb||0; t.lb += +ex.lb||0; t.by += +ex.b||0;
+    const fromCard = (sc.field||[]).length; if(fromCard) sc.field.forEach(f=>{ const key = pkey(bbbMatchName(f.name, f.name)); const e = t.fielders[key] = t.fielders[key] || {name:f.name, c:0, ro:0, st:0}; e.c += f.c; e.ro += f.ro; e.st += f.st; });
+    sc.bat.filter(b=>!b.dnb).forEach(b=>{ t.fours += +b.f||0; t.sixes += +b.s||0;
+      const m = scModeOf(b.how); if(!m) return; t.wkts++; t[m]++;
+      if(!fromCard){ let x; if(m==='c' && (x = b.how.match(/^c:\s*(.+?)\s+b:/i))) addF(x[1], 'c'); else if(m==='st' && (x = b.how.match(/^st:\s*(.+?)\s+b:/i))) addF(x[1], 'st'); else if(m==='ro' && (x = b.how.match(/\((.+?)\)/))) x[1].split('/').forEach(n=>addF(n, 'ro')); } }); }));
+  return t.inns ? t : null;
+}
+function fldScRows(t){
+  const assisted = t.c + t.st + t.ro, bowlerOnly = t.b + t.lbw + t.hw + t.cb;
+  const rows = [['Wickets taken', t.wkts], ['Caught by fielders', t.c], ['Caught & bowled', t.cb], ['Stumped', t.st], ['Run outs', t.ro], ['Bowled / LBW / hit wicket', t.b + t.lbw + t.hw],
+    ['Taken with the field', t.wkts ? `${assisted} of ${t.wkts} (${pct(assisted, t.wkts)})` : '–'],
+    ['Extras conceded', `${t.extras} (wides ${t.wd}, no balls ${t.nb}, byes ${t.by}, leg byes ${t.lb})${t.balls ? ', ' + f2(t.extras/(t.balls/6)) + ' an over' : ''}`],
+    ['Boundaries conceded', `${t.fours} fours, ${t.sixes} sixes${t.runs ? ', ' + pct(t.fours*4 + t.sixes*6, t.runs) + ' of runs' : ''}`]];
+  return rows;
+}
+function fldScList(t){ return Object.values(t.fielders).sort((a,b)=>(b.c+b.ro+b.st)-(a.c+a.ro+a.st) || a.name.localeCompare(b.name)); }
+function fldScHtml(games, title){
+  const t = fieldingFromScorecards(games); if(!t) return '';
+  const fl = fldScList(t);
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">${esc(title||'From the scorecard')}</div></div>
+    <div class="an-kv">${fldScRows(t).map(([l,v])=>`<div><span>${l}</span><b>${esc(String(v))}</b></div>`).join('')}</div>
+    ${fl.length ? `<div class="mini-label" style="margin-top:12px;">By fielder</div><div class="table-wrap"><table class="stat-table"><thead><tr><th>Fielder</th><th>Catches</th><th>Run outs</th><th>Stumpings</th></tr></thead><tbody>${fl.map(f=>`<tr><td class="name">${esc(f.name)}</td><td>${f.c}</td><td>${f.ro}</td><td>${f.st}</td></tr>`).join('')}</tbody></table></div>` : ''}
+    <div class="muted" style="margin-top:10px;font-size:12.5px;">Read from the scorecard, so no one has to mark it live. Dropped catches and misfields are not on a scorecard: record them in the optional counts below if you track them.</div></div>`;
+}
 function fieldingRowsInner(){
   const t = fieldingTotals([G()]);
   return `<div class="fl ft">Total</div><div class="fc ft">${t.taken}</div><div class="fc ft">${t.dropped}</div><div class="fc ft">${catchPct(t.taken, t.dropped)}</div>`;
@@ -4689,9 +4736,9 @@ function setFld(k, v){ const g=G(); g.fielding[k]=v; touchGame(g); live(); }
 function tabFielding(g){
   const f = g.fielding;
   const inp = (k, label)=>`<input type="number" min="0" inputmode="numeric" aria-label="${label}" value="${esc(f[k])}" oninput="setFld('${k}',this.value)">`;
-  return `${anFieldingHtml(g)}
+  return `${fldScHtml([g], 'Fielding from the scorecard')}${anFieldingHtml(g)}
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Catching</div></div>
+    <div class="panel-head"><div class="panel-title">Catching (your own count, optional)</div></div>
     <div class="fld-grid">
       <div></div><div class="fh">Taken</div><div class="fh">Dropped</div><div class="fh">Catch %</div>
       ${CATCH_GRADES.map(([k,l])=>`<div class="fl">${l}</div>${inp(k+'t', l+' taken')}${inp(k+'d', l+' dropped')}<div class="fc" data-live="catchPct" data-arg="${k}">${catchPctFor(k)}</div>`).join('')}
@@ -4699,7 +4746,7 @@ function tabFielding(g){
     </div>
   </div>
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Run outs and ground fielding</div></div>
+    <div class="panel-head"><div class="panel-title">Ground fielding (your own count, optional)</div></div>
     <div class="fld-other">
       <div><div class="mini-label">Run outs</div>${inp('ro','Run outs')}</div>
       <div><div class="mini-label">Direct hits</div>${inp('dh','Direct hits')}</div>
@@ -4739,8 +4786,10 @@ function anFieldingBlocks(g){
 function fieldingBlocks(g, withHead){
   const t = fieldingTotals([g]), notes = (g.fielding.notes||'').trim(), anb = anFieldingBlocks(g);
   const pfAny = Object.values(g.pfield||{}).some(f=>has(f.c)||has(f.d)||has(f.ro)||(f.notes||'').trim());
-  if(!fieldingHasData(t) && !notes && !anb.length && !pfAny) return [];
+  const fsc = fieldingFromScorecards([g]);
+  if(!fieldingHasData(t) && !notes && !anb.length && !pfAny && !fsc) return [];
   const b = withHead ? [{t:'h', text:L('tab.fielding')}] : [];
+  if(fsc){ b.push({t:'kv', rows:fldScRows(fsc).map(([l,v])=>[l, String(v)])}); const fl = fldScList(fsc); if(fl.length) b.push({t:'table', head:['Fielder','Catches','Run outs','Stumpings'], rows:fl.map(f=>[f.name, f.c, f.ro, f.st])}); }
   b.push(...anb);
   if(fieldingHasData(t)){
     if(t.taken+t.dropped) b.push(fieldingTable(t));
@@ -4895,6 +4944,7 @@ function trendsTab(s){
     <div class="panel"><div class="panel-head"><div class="panel-title">Team batting KPIs</div></div><div class="kt-row team">${kpiTiles(kpiVals('bat', teamSums(s.games,'bat',0)))}</div></div>
     <div class="panel"><div class="panel-head"><div class="panel-title">Team bowling KPIs</div></div><div class="kt-row team">${kpiTiles(kpiVals('bowl', teamSums(s.games,'bowl',0)))}</div></div>
   </div>
+  ${fldScHtml(s.games, 'Fielding from the scorecards, season')}
   ${(()=>{ const ft = fieldingTotals(s.games); if(!fieldingHasData(ft)) return '';
     return `<div class="panel"><div class="panel-head"><div class="panel-title">${LE('tab.fielding')}</div></div>
       <div class="stat-strip">${box(catchPct(ft.taken, ft.dropped), `Catches taken (${ft.taken} of ${ft.taken+ft.dropped})`)}${CATCH_GRADES.map(([k,l])=>box(catchPct(ft.grades[k].taken, ft.grades[k].dropped), `${l} (${ft.grades[k].taken} of ${ft.grades[k].taken+ft.grades[k].dropped})`)).join('')}${box(ft.ro,'Run outs')}${box(ft.dh,'Direct hits')}${box(ft.bs,'Boundary saves')}</div></div>`; })()}
