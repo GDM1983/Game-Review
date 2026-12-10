@@ -900,7 +900,13 @@ async function keepCloudGames(s){
 async function loadSeason(s){
   if(!s || !s.stub) return;
   if(!s._bin){ s.stub=false; normSeason(s); return; }
-  const rec = await jbGet(s._bin);
+  let rec; try{ rec = await jbGet(s._bin); }
+  catch(e){
+    if(e && e.status===404){   // the index lists this season but its record was never saved (or is gone): start it empty so it can be used and saved
+      s.stub = false; s.games = s.games||[]; normSeason(s); dirty.add('s:'+s.id); dirty.add('i'); schedule(); return;
+    }
+    throw e;
+  }
   const games = await Promise.all((rec.games||[]).map(async ref=>{
     if(!ref._bin) return null;
     try{ const g = await jbGet(ref._bin); g._bin = ref._bin; return g; }catch(e){ console.warn(e); return null; }
@@ -1188,7 +1194,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v59';
+const APP_BUILD = 'v60';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1779,6 +1785,7 @@ function addMatch(){
 function createMatch(f){
   closeModal();
   const s = S();
+  if(s.stub){ toast("This season hasn't loaded from the cloud yet, so a match can't be added. Check you're signed in, then reload."); return; }
   const round = s.games.reduce((m,g)=>Math.max(m, num(g.round)), 0) + 1;
   const g = newGame(round, f); s.games.push(g);
   touchGame(g, s); touchSeason(s);
