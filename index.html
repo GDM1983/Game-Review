@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v68';
+const APP_BUILD = 'v69';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -3730,7 +3730,8 @@ function reviewSnapshot(g, s){
   s = s || S(); const keep = p=>{ const o = {...p}; delete o.files; delete o.id; return o; };
   return {v:1, _prog: progShort(s.programId), _org: L('app.org'), _types: s.bowlerTypes||{}, round:g.round, opponent:g.opponent, venue:g.venue, date:g.date, format:fmtOf(g),
     t20:g.t20, bbb:g.bbb, analyst:g.analyst||null, scorecards:g.scorecards||null, batters:g.batters.map(keep), bowlers:g.bowlers.map(keep),
-    ...(g.shareCoach ? {pr:g.pr||{}} : {})};     // the coach's ratings and comments only go to players when the coach ticks the box
+    _share:true,
+    ...(g.shareCoach ? {pr:Object.fromEntries(Object.entries(g.pr||{}).map(([k,v])=>[k, Object.fromEntries(Object.entries(v||{}).map(([kk,r])=>[kk,{comment:(r&&r.comment)||''}]))]))} : {})};   // players never get the ratings; the comment goes only when the coach ticks the box
 }
 function appBase(){ return location.href.split(/[?#]/)[0]; }
 async function publishReviews(quiet){
@@ -3783,8 +3784,9 @@ function openPlayerDoc(list, id){
 }
 function openAllDocs(){
   const g = G();
-  const pages = [...g.batters.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bat',p.name)).map(p=>battingDoc(g, p.name)),
-                 ...g.bowlers.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bowl',p.name)).map(p=>bowlingDoc(g, p.name))];
+  const pv = Object.assign({}, g, {_share:true, pr: g.shareCoach ? g.pr : {}});      // what a player sees
+  const pages = [...g.batters.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bat',p.name)).map(p=>battingDoc(pv, p.name)),
+                 ...g.bowlers.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bowl',p.name)).map(p=>bowlingDoc(pv, p.name))];
   if(!pages.length){ toast('Add the scorecard, ball by ball or analyst report first'); return; }
   openDoc(docHtml(pages, `${gameTitle(g)} player reviews`));
 }
@@ -4861,6 +4863,10 @@ function rvAnSpells(g, a){
 function rvPh(msg, tall){ return `<div class="rv-ph${tall?' tall':''}">${esc(msg)}</div>`; }
 function coachBlock(g, kind, name){
   const r = prRec(g, name, kind); if(!prAny(r)) return '';
+  if(g._share){   // a player's own page: the five ratings are never shown, only the coach's comment when it has been included
+    const c0 = String(r.comment||'').trim(); if(!c0) return '';
+    return `<div class="rv-pad"><div class="cb"><div class="cb-t">Coach comment</div><div class="cb-c">${esc(c0).replace(/\n/g,'<br>')}</div></div></div>`;
+  }
   const rows = WTP_KEYS.map(k=>{ const n = +r[k]||0; return `<div class="cb-row"><span>${esc(wtpLabel(k))}</span><span class="cb-dots">${[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</span><b>${n?n+' / 5':'–'}</b></div>`; }).join('');
   const c = String(r.comment||'').trim();
   return `<div class="rv-pad"><div class="cb"><div class="cb-t">Coach assessment</div>${rows}${c?`<div class="cb-c">${esc(c).replace(/\n/g,'<br>')}</div>`:''}</div></div>`;
@@ -5357,8 +5363,8 @@ function sendToPlayersPanel(g){
   const made = !!g.reviewBin;
   return `<div class="panel">
     <div class="panel-head"><div class="panel-title">Send to players</div></div>
-    <div class="muted" style="font-size:13px;margin-bottom:10px;">Each player gets a link to their own page: their figures, wagon wheels and pitch maps, straight from the data. Nobody else's page is shown.</div>
-    <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 12px;"><input type="checkbox" ${g.shareCoach?'checked':''} onchange="setShareCoach(this.checked)"> Include my ratings and comments (optional)</label>
+    <div class="muted" style="font-size:13px;margin-bottom:10px;">Each player gets a link to their own page, the same review document you see in Players but without the ratings: their figures, wagon wheels and pitch maps, straight from the data. Nobody else's page is shown.</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 12px;"><input type="checkbox" ${g.shareCoach?'checked':''} onchange="setShareCoach(this.checked)"> Include my comment for each player (optional). The ratings are never sent.</label>
     <div class="btn-row" style="margin-bottom:12px;"><button class="primary-btn" id="pub-btn" onclick="publishReviews()">${made?'Update links':'Create links'}</button>
       ${made?`<button class="ghost-btn" onclick="copyAllLinks()">Copy all links</button>`:''}<button class="ghost-btn" onclick="openAllDocs()">Preview all pages</button></div>
     ${made ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th>Batting</th><th>Bowling</th></tr></thead><tbody>${ps.map(x=>`<tr><td class="name">${esc(x.name)}</td>
