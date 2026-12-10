@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v75';
+const APP_BUILD = 'v76';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -5509,32 +5509,25 @@ function teamSummaryPage(g, full){
   if(scoreRows.length) cards.push(rvCardBox('Scores', '', rvMiniTable(['','Score','Overs'], scoreRows), 'wide'));
   const bk = rvTeamKpi(g,'bat'), wk = rvTeamKpi(g,'bowl');
   const sq = squadRows(g), opp = oppFigures(g);
-  const topBat = sq.bats.slice().sort((a,b)=>parseInt(b[1])-parseInt(a[1])).slice(0,4);
-  const topBowl = g.bowlers.filter(x=>(x.name||'').trim() && !isOppName(g,x.name) && bowlFig(x)).sort((a,b)=>(num(b.i1w)+num(b.i2w))-(num(a.i1w)+num(a.i2w)) || (num(a.i1r)+num(a.i2r))-(num(b.i1r)+num(b.i2r))).slice(0,4).map(x=>[rvNice(x.name), bowlFig(x), (bowlRates(x)||'').split(/,\s*/)[0]]);
-  const oppBat = opp.bats.slice(0,3).map(b=>[rvNice(b.name), `${b.r}${b.no?'*':''} (${b.b})`, b.s||b.f ? `${b.f||0}x4 ${b.s||0}x6` : '']);
-  const oppBowl = opp.bowls.slice(0,3).map(b=>[rvNice(b.name), `${b.o}-${b.m}-${b.r}-${b.w}`, '']);
+  const topBat = sq.bats.slice().sort((a,b)=>parseInt(b[1])-parseInt(a[1])).slice(0, full ? 99 : 4);
+  const topBowl = g.bowlers.filter(x=>(x.name||'').trim() && !isOppName(g,x.name) && bowlFig(x)).sort((a,b)=>(num(b.i1w)+num(b.i2w))-(num(a.i1w)+num(a.i2w)) || (num(a.i1r)+num(a.i2r))-(num(b.i1r)+num(b.i2r))).slice(0, full ? 99 : 4).map(x=>[rvNice(x.name), bowlFig(x), (bowlRates(x)||'').split(/,\s*/)[0]]);
+  const oppBat = opp.bats.slice(0, full ? 99 : 3).map(b=>[rvNice(b.name), `${b.r}${b.no?'*':''} (${b.b})`, b.s||b.f ? `${b.f||0}x4 ${b.s||0}x6` : '']);
+  const oppBowl = opp.bowls.slice(0, full ? 99 : 3).map(b=>[rvNice(b.name), `${b.o}-${b.m}-${b.r}-${b.w}`, '']);
   const parts = (g.partnerships||[]).filter(x=>has(x.runs)).sort((a,b)=>num(b.runs)-num(a.runs)).slice(0,4).map(x=>[`${x.runs} runs`, x.wicket?`${x.wicket} wicket`:'', x.batters||'']);
   const ft = fieldingTotals([g]), fld = fieldingHasData(ft) && (ft.taken + ft.dropped + ft.ro + ft.dh + ft.bs) > 0;
   const body = `<div class="rv-pad rv-grid one">${cards.join('')}${bk}${wk}</div>${rvTeamPhases(g)}
-    ${rvTwo(g, [rvCardBox('QLD batters', 'top scores', rvList(topBat, 'No batting figures yet')), rvCardBox('QLD bowlers', 'best figures', rvList(topBowl, 'No bowling figures yet'))])}
-    ${(oppBat.length||oppBowl.length) ? rvTwo(g, [rvCardBox(`${o} batters`, 'top scores', rvList(oppBat)), rvCardBox(`${o} bowlers`, 'best figures', rvList(oppBowl))]) : ''}
+    ${rvTwo(g, [rvCardBox('QLD batters', full ? 'all innings' : 'top scores', rvList(topBat, 'No batting figures yet')), rvCardBox('QLD bowlers', full ? 'all innings' : 'best figures', rvList(topBowl, 'No bowling figures yet'))])}
+    ${(oppBat.length||oppBowl.length) ? rvTwo(g, [rvCardBox(`${o} batters`, full ? 'all innings' : 'top scores', rvList(oppBat)), rvCardBox(`${o} bowlers`, full ? 'all innings' : 'best figures', rvList(oppBowl))]) : ''}
     ${(parts.length || fld) ? rvTwo(g, [rvCardBox('Partnerships', 'biggest', rvList(parts, 'None recorded')), rvCardBox('Fielding', '', fld ? `<div class="rv-note" style="font-size:12px;color:#1B1F1C;">${esc(fieldingText(ft))}</div>` : '<div class="rv-note">Nothing recorded yet</div>')]) : ''}`;
   const big = esc(g.result || [sc.q, sc.o].filter(Boolean).join(' v ') || '');
   const bigSub = g.result && (sc.q||sc.o) ? `QLD ${sc.q||'–'} · ${o} ${sc.o||'–'}` : '';
   return rvShell(g, 'team', `${prog} v ${o}`, '', big, bigSub, body, `${gameTitle(g)} · ${full?'In-depth':'Summary'}`);
 }
-function squadPage(g){
-  const o = g.opponent || 'Opponent', sq = squadRows(g), opp = oppFigures(g), prog = g._prog || progShort(S().programId);
-  const card = (t, sub, rows, e)=>rvCardBox(t, sub, rvList(rows, e));
-  const body = `${rvTwo(g, [card('QLD batting', 'all innings', sq.bats, 'No batting figures yet'), card('QLD bowling', 'all innings', sq.bowls, 'No bowling figures yet')])}
-    ${(opp.bats.length || opp.bowls.length) ? rvTwo(g, [card(`${o} batting`, '', opp.bats.map(b=>[rvNice(b.name), `${b.r}${b.no?'*':''} (${b.b})`, b.f||b.s ? `${b.f||0}x4 ${b.s||0}x6` : '']), ''), card(`${o} bowling`, '', opp.bowls.map(b=>[rvNice(b.name), `${b.o}-${b.m}-${b.r}-${b.w}`, '']), '')]) : ''}`;
-  return rvShell(g, 'team', `${prog} v ${o}`, 'Squad figures', '', '', body, `${gameTitle(g)} · In-depth`);
-}
-/* Summary = one page. In-depth = the same page, the squad figures and every QLD player's own pages. Never any ratings or coach comments. */
+/* Summary = one page (top performers). In-depth = the same page with the whole squad listed, then every QLD player's own pages. Never any ratings or coach comments. */
 function matchDocPages(g, mode){
   const pv = Object.assign({}, g, {_share:true, pr:{}}), full = (mode||exportMode)==='full';
   const pages = [teamSummaryPage(pv, full)];
-  if(full){ pages.push(squadPage(pv)); sharePlayers(pv).forEach(x=>playerPages(pv, x.name).forEach(d=>pages.push(d))); }
+  if(full){ sharePlayers(pv).forEach(x=>playerPages(pv, x.name).forEach(d=>pages.push(d))); }
   return pages;
 }
 function matchDocTitle(g){ return `${fileTag()}-R${g.round||''}-v-${g.opponent||'TBC'}-${exportMode==='brief'?'Summary':'In-depth'}`; }
