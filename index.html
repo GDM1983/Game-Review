@@ -862,6 +862,7 @@ async function pushCloud(){
       const s = db.seasons.find(x=>x.id===key.slice(2));
       if(!s || s.stub) continue;
       if(s._bin){
+        await keepCloudGames(s);
         try{ await jbPut(s._bin, seasonRecord(s), `Saving season ${s.name}`); }
         catch(e){ if(e.status!==404) throw e; s._bin = null; }   // bin was deleted in JSONBin: make a new one below
       }
@@ -881,6 +882,18 @@ async function pushCloud(){
   }
   pushing = false;
   if(dirty.size && syncState!=='error'){ clearTimeout(saveTimer); saveTimer = setTimeout(pushCloud, 800); }
+}
+/* Safety: a season record written to the cloud must never lose a game the cloud already lists (a stale copy of the app
+   on another device or tab used to wipe them). Games deleted in this session are the only ones left out. */
+const deletedBins = new Set();
+async function keepCloudGames(s){
+  if(!s._bin) return;
+  let rec; try{ rec = await jbGet(s._bin); }catch(e){ if(e.status===404) return; throw e; }
+  const have = new Set(s.games.map(g=>g._bin).filter(Boolean)), haveId = new Set(s.games.map(g=>g.id));
+  for(const ref of (rec.games||[])){
+    if(!ref || !ref._bin || have.has(ref._bin) || haveId.has(ref.id) || deletedBins.has(ref._bin)) continue;
+    try{ const g = await jbGet(ref._bin); g._bin = ref._bin; s.games.push(normGame(g)); }catch(e){ if(e.status!==404) throw e; }
+  }
 }
 async function loadSeason(s){
   if(!s || !s.stub) return;
@@ -925,9 +938,11 @@ async function boot(){
         // nothing in the cloud yet: send up whatever is on this device
         const have = local && Array.isArray(local.seasons);
         db = have ? local : freshDb(); normDb(); if(have) markAllDirty();
-      }else if(local && local.pending && Array.isArray(local.seasons)){
-        db = local; normDb(); markAllDirty();
       }else{
+        if(local && local.pending && Array.isArray(local.seasons)){   // unsaved copy from before: keep it aside, never let it overwrite the cloud
+          try{ localStorage.setItem('qb2xi-review:pending-backup', JSON.stringify(local)); }catch(e){}
+          try{ localStorage.removeItem(MERGE_FLAG); }catch(e){}       // lets any match that exists only on this device be added back
+        }
         db = {activeSeasonId:(local&&local.activeSeasonId)||idx.activeSeasonId, activeProgram:(local&&local.activeProgram)||idx.activeProgram,
               programSeason:Object.assign({}, idx.programSeason||{}, (local&&local.programSeason)||{}), labels:idx.labels||{}, logo:idx.logo||'',
               seasons:(idx.seasons||[]).map(s=>({...s, stub:true, games:[]}))};
@@ -1769,7 +1784,7 @@ function createMatch(f){
 function deleteMatch(){
   const g = G(), s = S();
   if(!confirm(`Delete ${gameTitle(g)} and all of its reviews? This can't be undone.`)) return;
-  s.games = s.games.filter(x=>x.id!==g.id);
+  s.games = s.games.filter(x=>x.id!==g.id); if(g._bin) deletedBins.add(g._bin);
   [...dirty].forEach(k=>{ if(k.endsWith(':'+g.id)) dirty.delete(k); });
   jbDelete(g._bin); if(g.reviewBin && cloudOn()) window.qcFB.docDelete(PUB, g.reviewBin).catch(()=>{});
   touchSeason(s); go('dashboard'); toast('Match deleted');
