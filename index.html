@@ -1188,7 +1188,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v57';
+const APP_BUILD = 'v58';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4199,7 +4199,7 @@ async function importAnalyst(file){
     g.analyst = anCompact(A);
     const done = anApply(g); anFillFielding(g);
     touchGame(g); touchSeason(S()); render();
-    toast(`Analyst report ${again ? 'updated' : 'added'}: ${done.join(', ')}`);
+    toast(`Analyst report ${again ? 'updated' : 'added'}: read ${A.bat.length} batters (${A.bat.filter(x=>x.wheel&&x.wheel.length).length} with wagon wheels) and ${A.bowl.length} bowlers (${A.bowl.filter(x=>x.pitch&&x.pitch.length).length} with pitch maps). ${done.join(', ')}`);
     publishReviews(true);
   }catch(e){ console.warn(e); toast(e && e.message==='load' ? 'Could not load the PDF reader, check the connection' : 'That file doesn\'t look like the analyst\'s match analysis'); }
 }
