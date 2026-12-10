@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v67';
+const APP_BUILD = 'v68';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -3729,14 +3729,15 @@ function openDoc(html){
 function reviewSnapshot(g, s){
   s = s || S(); const keep = p=>{ const o = {...p}; delete o.files; delete o.id; return o; };
   return {v:1, _prog: progShort(s.programId), _org: L('app.org'), _types: s.bowlerTypes||{}, round:g.round, opponent:g.opponent, venue:g.venue, date:g.date, format:fmtOf(g),
-    t20:g.t20, bbb:g.bbb, analyst:g.analyst||null, scorecards:g.scorecards||null, batters:g.batters.map(keep), bowlers:g.bowlers.map(keep)};
+    t20:g.t20, bbb:g.bbb, analyst:g.analyst||null, scorecards:g.scorecards||null, batters:g.batters.map(keep), bowlers:g.bowlers.map(keep),
+    ...(g.shareCoach ? {pr:g.pr||{}} : {})};     // the coach's ratings and comments only go to players when the coach ticks the box
 }
 function appBase(){ return location.href.split(/[?#]/)[0]; }
 async function publishReviews(quiet){
   const g = G();
   if(!cloudOn()){ if(!quiet) toast('Sign in first (tap Sign in at the bottom of the page)'); return; }
-  const players = [...g.batters.filter(p=>hasBallData(g,'bat',p.name)).map(p=>['batters','bat',p]), ...g.bowlers.filter(p=>hasBallData(g,'bowl',p.name)).map(p=>['bowlers','bowl',p])];
-  if(!players.length){ if(!quiet) toast('Fill the match from ball by ball first'); return; }
+  const players = [...g.batters.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bat',p.name)).map(p=>['batters','bat',p]), ...g.bowlers.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bowl',p.name)).map(p=>['bowlers','bowl',p])];
+  if(!players.length){ if(!quiet) toast('Add the scorecard, ball by ball or analyst report first'); return; }
   const btn = document.getElementById('pub-btn'); if(btn){ btn.disabled = true; btn.textContent = 'Creating links…'; }
   try{
     const data = reviewSnapshot(g); snapSent.set(g.id, JSON.stringify(data));
@@ -3782,9 +3783,9 @@ function openPlayerDoc(list, id){
 }
 function openAllDocs(){
   const g = G();
-  const pages = [...g.batters.filter(p=>hasBallData(g,'bat',p.name)).map(p=>battingDoc(g, p.name)),
-                 ...g.bowlers.filter(p=>hasBallData(g,'bowl',p.name)).map(p=>bowlingDoc(g, p.name))];
-  if(!pages.length){ toast('Fill the match from ball by ball first'); return; }
+  const pages = [...g.batters.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bat',p.name)).map(p=>battingDoc(g, p.name)),
+                 ...g.bowlers.filter(p=>!isOppName(g,p.name) && hasBallData(g,'bowl',p.name)).map(p=>bowlingDoc(g, p.name))];
+  if(!pages.length){ toast('Add the scorecard, ball by ball or analyst report first'); return; }
   openDoc(docHtml(pages, `${gameTitle(g)} player reviews`));
 }
 
@@ -5317,8 +5318,8 @@ function tabExport(g){
   return `
   <div class="export-bar" style="justify-content:space-between;">
     <div class="seg" role="radiogroup" aria-label="Export version">
-      <button class="${exportMode==='brief'?'on':''}" role="radio" aria-checked="${exportMode==='brief'}" onclick="setExportMode('brief')">Coaches' brief</button>
-      <button class="${exportMode==='full'?'on':''}" role="radio" aria-checked="${exportMode==='full'}" onclick="setExportMode('full')">Full review</button>
+      <button class="${exportMode==='brief'?'on':''}" role="radio" aria-checked="${exportMode==='brief'}" onclick="setExportMode('brief')">Summary</button>
+      <button class="${exportMode==='full'?'on':''}" role="radio" aria-checked="${exportMode==='full'}" onclick="setExportMode('full')">In-depth</button>
     </div>
     <div class="btn-row">
     <button class="primary-btn" onclick="copyMatch()">Copy for email</button>
@@ -5331,11 +5332,41 @@ function tabExport(g){
 </div>
     <div class="btn-row"><button class="ghost-btn" onclick="previewReviewFile()">Preview</button><button class="primary-btn" onclick="downloadReviewFile()">Download review file</button></div>
   </div>
-  ${Object.keys(g.bbb||{}).length ? `<div class="panel" style="display:flex;justify-content:space-between;align-items:center;gap:14px;flex-wrap:wrap;">
-    <div class="panel-title">Player review documents</div>
-    <div class="btn-row"><button class="ghost-btn" onclick="openAllDocs()">Open all players</button><button class="primary-btn" id="pub-btn" onclick="publishReviews()">${g.reviewBin?'Update review links':'Create review links'}</button></div>
-  </div>` : ''}
+  ${sendToPlayersPanel(g)}
   <div class="report-paper" data-live="exportPreview">${LIVE.exportPreview()}</div>`;
+}
+/* Send to players: each QLD player gets a link to their own page, built from the data. The coach's ratings and comments are left out unless ticked. */
+function reviewUrl(g, kind, name){ return `${appBase()}?review=${g.reviewBin}&k=${kind}&p=${encodeURIComponent(pkey(name))}`; }
+function sharePlayers(g){
+  return playerGroups(g).map(x=>{ const name = groupName(x); if(!name) return null;
+    return {name, bat: !!x.bat && hasBallData(g,'bat',name), bowl: !!x.bowl && hasBallData(g,'bowl',name)}; }).filter(x=>x && (x.bat||x.bowl));
+}
+function setShareCoach(v){ const g = G(); g.shareCoach = !!v; touchGame(g); render(); }
+async function copyLink(kind, name){
+  const g = G(); const url = reviewUrl(g, kind, name);
+  try{ await navigator.clipboard.writeText(url); toast('Link copied'); }catch(e){ prompt('Copy this link', url); }
+}
+async function copyAllLinks(){
+  const g = G(); if(!g.reviewBin){ toast('Create the links first'); return; }
+  const lines = sharePlayers(g).flatMap(x=>[x.bat?`${x.name} (batting): ${reviewUrl(g,'bat',x.name)}`:'', x.bowl?`${x.name} (bowling): ${reviewUrl(g,'bowl',x.name)}`:'']).filter(Boolean);
+  const head = `${progShort(P())} ${gameTitle(g)}: your match review`;
+  try{ await navigator.clipboard.writeText(head+'\n\n'+lines.join('\n')); toast('All links copied'); }catch(e){ prompt('Copy these links', head+'\n'+lines.join('\n')); }
+}
+function sendToPlayersPanel(g){
+  const ps = sharePlayers(g); if(!ps.length) return '';
+  const made = !!g.reviewBin;
+  return `<div class="panel">
+    <div class="panel-head"><div class="panel-title">Send to players</div></div>
+    <div class="muted" style="font-size:13px;margin-bottom:10px;">Each player gets a link to their own page: their figures, wagon wheels and pitch maps, straight from the data. Nobody else's page is shown.</div>
+    <label style="display:flex;gap:8px;align-items:center;font-size:14px;margin:0 0 12px;"><input type="checkbox" ${g.shareCoach?'checked':''} onchange="setShareCoach(this.checked)"> Include my ratings and comments (optional)</label>
+    <div class="btn-row" style="margin-bottom:12px;"><button class="primary-btn" id="pub-btn" onclick="publishReviews()">${made?'Update links':'Create links'}</button>
+      ${made?`<button class="ghost-btn" onclick="copyAllLinks()">Copy all links</button>`:''}<button class="ghost-btn" onclick="openAllDocs()">Preview all pages</button></div>
+    ${made ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th>Batting</th><th>Bowling</th></tr></thead><tbody>${ps.map(x=>`<tr><td class="name">${esc(x.name)}</td>
+      <td>${x.bat?`<button class="ghost-btn" data-n="${esc(x.name)}" onclick="copyLink('bat',this.dataset.n)">Copy link</button>`:'–'}</td>
+      <td>${x.bowl?`<button class="ghost-btn" data-n="${esc(x.name)}" onclick="copyLink('bowl',this.dataset.n)">Copy link</button>`:'–'}</td></tr>`).join('')}</tbody></table></div>
+      <div class="muted" style="font-size:12.5px;margin-top:8px;">After you change anything, press Update links so players see the latest. Anyone with a link can open that one page.</div>`
+    : `<div class="muted" style="font-size:13px;">Press Create links, then copy each player's link, or copy them all in one go to paste into your team chat.</div>`}
+  </div>`;
 }
 function fileTag(){ return 'QLD-'+progShort(P()).replace(/\s+/g,'-'); }
 function copyMatch(plain){ copyReport(matchReportBlocks(G(),S()), plain); }
