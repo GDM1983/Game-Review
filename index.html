@@ -1199,7 +1199,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v63';
+const APP_BUILD = 'v64';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2669,16 +2669,20 @@ function lowOversTotalText(g){ const v = lowOversVals(g); return v.some(x=>x!==n
 function setLowOvers(i, v){ const g = G(); g.lowOvers = (g.lowOvers||['','','']).slice(); g.lowOvers[i] = v; touchGame(g);
   const el = document.querySelector('[data-low-total]'); if(el) el.textContent = lowOversTotalText(g); }
 function phaseKpiTable(g, kind){
-  const cols = phaseKpiCols(g, kind); if(!cols.some(c=>c.v)) return '';
+  const cols = phaseKpiCols(g, kind), noBlocks = !cols.some(c=>c.v);
+  if(noBlocks){   // nothing in the Overs breakdown yet: the overall column falls back to the players' figures
+    const a = teamSums([g], kind, 0), kv = kpiVals(kind, a);
+    if(a.srBalls || a.dotBalls || a.bnds) cols[3].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], '–', '–'];
+  }
   const rows = [[kind==='bat'?'Runs scored':'Runs conceded',4],[kind==='bat'?'Wickets lost':'Wickets taken',5],[kind==='bat'?'S/R':'E/R',0],['Dot %',1],['4s/6s %',2],['Balls per boundary',3]];
   let low = '';
   if(kind==='bowl'){ const man = g.lowOvers||['','',''], auto = lowOversAuto(g);
     low = `<tr><td class="name">Overs of 2 runs or less</td>${[0,1,2].map(i=>`<td><input type="number" min="0" inputmode="numeric" aria-label="Overs of 2 runs or less, ${OD_KPI_PHASES[i][0]}" style="width:64px;text-align:center;padding:5px 4px;" value="${esc(man[i])}" ${auto?`placeholder="${auto[i]}"`:''} oninput="setLowOvers(${i},this.value)"></td>`).join('')}<td style="font-weight:700" data-low-total>${lowOversTotalText(g)}</td></tr>`; }
-  return `<div class="table-wrap"><table class="stat-table phase-kpi"><thead><tr><th></th>${cols.map(c=>`<th>${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map(([r,i])=>`<tr><td class="name">${r}</td>${cols.map(c=>`<td${c.l==='Overall'?' style="font-weight:700"':''}>${c.v?c.v[i]:'–'}</td>`).join('')}</tr>`).join('')}${low}</tbody></table></div>`;
+  return `<div class="table-wrap"><table class="stat-table phase-kpi"><thead><tr><th></th>${cols.map(c=>`<th>${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map(([r,i])=>`<tr><td class="name">${r}</td>${cols.map(c=>`<td${c.l==='Overall'?' style="font-weight:700"':''}>${c.v?c.v[i]:'–'}</td>`).join('')}</tr>`).join('')}${low}</tbody></table></div>${noBlocks ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">The phase figures fill in from the <b>Overs breakdown</b> above (overs, runs, wickets, dots, 4s and 6s for each 10 overs), or from a ball-by-ball paste.</div>` : ''}`;
 }
 function teamKpiInner(kind){
   const g = G(), multi = !isLtd(g);
-  if(fmtOf(g)==='od'){ const t = phaseKpiTable(g, kind); if(t) return t; }
+  if(fmtOf(g)==='od') return phaseKpiTable(g, kind);
   const rows = multi ? [['Match',0],['1st innings',1],['2nd innings',2]] : [['',0]];
   return rows.map(([l,inn])=>{ const a = teamSums([g], kind, inn); if(inn && !a.srBalls && !a.dotBalls && !a.bnds) return '';
     return `${l?`<div class="kt-cap">${l}</div>`:''}<div class="kt-row team">${kpiTiles(kpiVals(kind, a))}</div>`; }).join('');
