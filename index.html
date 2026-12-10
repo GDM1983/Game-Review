@@ -3811,16 +3811,40 @@ function anSplitBullets(text, keys){
 const AN_BAT_KEYS = ['Scoring areas','Weakness','Dismissal','Pace v spin','Pressure','Role','Entry'];
 const AN_BOWL_KEYS = ['By innings','Variation','Deliveries coded','Matchups','Phases','Spells','Under pressure'];
 function anName(n){ const m = (n||'').match(/^([^,]+),\s*(.+)$/); return m ? `${m[2]} ${m[1]}`.replace(/\s+/g,' ').trim() : (n||'').trim(); }
+/* A page whose cards sit in two plain columns (no boxes drawn round them) is read one column at a time */
+function anColumns(items, gr, bxs, pn, pageW){
+  const batCards = items.some(t=>/· (Right|Left)-hand$/.test((t.str||'').trim()));
+  if(pn===1 || (bxs.length && batCards)) return [{col:0, items, gr, bxs}];
+  const mid = (pageW||595)/2, sh = mid - 37;
+  const sig = (a,b)=>items.filter(t=>/^(RHB|LHB|Length|v batter|v bowler)$/.test((t.str||'').trim()) && t.transform[4]>=a && t.transform[4]<b).length;
+  const sl = sig(0, mid), sr = sig(mid, 1e9);
+  if(sl < 1 || sr < 1 || sl + sr < 3) return [{col:0, items, gr, bxs}];
+  const shiftItem = t=>Object.assign({}, t, {transform:[t.transform[0],t.transform[1],t.transform[2],t.transform[3],t.transform[4]-sh,t.transform[5]]});
+  const cx = g=>{ const xs = (g.pts||[]).map(p=>p[0]); if(g.rect) return g.rect[0] + g.rect[2]/2; return xs.length ? (Math.min(...xs)+Math.max(...xs))/2 : 0; };
+  const shiftG = g=>Object.assign({}, g, {pts:(g.pts||[]).map(p=>[p[0]-sh, p[1]]), rect:g.rect ? [g.rect[0]-sh, g.rect[1], g.rect[2], g.rect[3]] : g.rect});
+  return [
+    {col:0, items: items.filter(t=>t.transform[4] < mid), gr: gr.filter(g=>cx(g) < mid), bxs: []},
+    {col:1, items: items.filter(t=>t.transform[4] >= mid).map(shiftItem), gr: gr.filter(g=>cx(g) >= mid).map(shiftG), bxs: []}];
+}
+/* "v Right-hand batters (32 balls)" is printed under each bowler wheel */
+function anWheelHand(w, L){
+  const caps = L.filter(l=>/^v (Right|Left)-hand batters \(\d+ balls?\)/.test(l.text) && l.y < w.y).sort((a,b)=>b.y-a.y);
+  const cells = caps.flatMap(l=>l.cells.filter(c=>/^v (Right|Left)-hand batters/.test(c.s)).map(c=>({y:l.y, x:c.x+c.s.length*2.2, s:c.s})));
+  const sc = c=>(w.y - c.y) + 3*Math.abs(c.x - w.x), c = cells.filter(c=>w.y - c.y < 190 && Math.abs(c.x - w.x) < 90).sort((a,b)=>sc(a)-sc(b))[0];
+  return c ? (/^v Right/.test(c.s) ? 'R' : 'L') : '';
+}
 async function readAnalystPdf(pdf, OPS, onPage){
   const A = {teams:[], innings:[], bat:[], bowl:[], types:{}, lists:{}, recs:{}, fielding:{}};
   let team = '', sub = '', inPlayer = false, rec = null, field = null, surgeTeam = '';
+  const lastBowl = {};   // per column: the last bowler card, whose wheels may run on to the next page
   const listAdd = (k, v)=>{ (A.lists[k] = A.lists[k]||[]).push(v); };
   const teamOf = t=>A.teams.find(x=>t===x || t.startsWith(x+' '));
   for(let pn=1; pn<=pdf.numPages; pn++){
     if(onPage) onPage(pn, pdf.numPages);
-    const page = await pdf.getPage(pn), tc = await page.getTextContent(), gr = await anGraphics(page, OPS), bxs = anBoxes(gr);
-    if(pn===1) A.small = bxs.length>0;
-    const L = anLines(tc.items, bxs, A.small);
+    const page = await pdf.getPage(pn), tc = await page.getTextContent(), gr0 = await anGraphics(page, OPS), bxs0 = anBoxes(gr0);
+    if(pn===1) A.small = bxs0.length>0;
+    for(const V of anColumns(tc.items, gr0, bxs0, pn, page.view[2])){
+    const gr = V.gr, bxs = V.bxs, L = anLines(V.items, bxs, A.small);
     if(pn===1){
       const cells = L.flatMap(l=>l.cells.map(c=>c.s));
       const t = L.find(l=>/ v /.test(l.text) && !/·/.test(l.text) && l.y>760); if(t) A.title = t.cells.find(c=>/ v /.test(c.s)).s;
@@ -3836,7 +3860,7 @@ async function readAnalystPdf(pdf, OPS, onPage){
       let m; const c0 = l.cells[0] || {x:0, s:''};
       if((m = l.text.match(/^(.+?) -- batting \| bowling by phase$/))) surgeTeam = m[1];
       if(surgeTeam && (m = l.text.match(/Power Surge \(bat ov (\d+)-\s*\d+ \| bowl ov (\d+)-/))){ (A.surge = A.surge || {})[surgeTeam] = {bat:+m[1], bowl:+m[2]}; }
-      if((m = l.text.match(/^(.+?) \| (?:inns (\d) · )?#(\d+) · (Right|Left)-hand(?: · .*)?$/))){ const ti = (A.innings.find(x=>x.team===team) || {}).inn; heads.push({kind:'bat', i, y:l.y, box:l.box, team, name:m[1], inn:+m[2] || ti || 1, pos:+m[3], hand:m[4][0]}); inPlayer = true; return; }
+      if((m = l.text.match(/^(.+?) \| (?:(?:inns (\d)|(\d)(?:st|nd|rd|th) inns) · )?#(\d+) · (Right|Left)-hand(?: · .*)?$/))){ const ti = (A.innings.find(x=>x.team===team) || {}).inn; heads.push({kind:'bat', i, y:l.y, box:l.box, team, name:m[1], inn:+m[2] || +m[3] || ti || 1, pos:+m[4], hand:m[5][0]}); inPlayer = true; return; }
       if(l.cells.length===2 && L[i+1] && /^[\d.]+(?: ov| of \d+ overs?) · \d+-?\d+ · econ/.test(L[i+1].text)){ heads.push({kind:'bowl', i, y:l.y, box:l.box, team, name:l.cells[0].s, type:l.cells[1].s}); inPlayer = true; return; }
       if(/^\d+\. /.test(l.text)){ sub = ''; inPlayer = false; rec = null; field = null; return; }
       const tm = teamOf(l.text);
@@ -3860,8 +3884,10 @@ async function readAnalystPdf(pdf, OPS, onPage){
         if(prev && /^[a-z(]/.test(l.text)) arr[arr.length-1] = prev+' '+l.text; else listAdd(k, l.text); return; }
       if(c0.x>=55 && c0.x<62 && l.cells.length>=2) listAdd(k, l.cells.map(c=>c.s).join(' | '));
     });
-    if(!heads.length) continue;
-    const wheels = anWheels(gr), pitches = anPitches(gr);
+    const wheels = anWheels(gr);
+    if(!heads.length){ const lb = lastBowl[V.col||0]; if(lb && wheels.length) wheels.sort((a,b)=>b.y-a.y).forEach(w=>lb.wheels.push({hand:anWheelHand(w, L), shots:w.shots})); continue; }
+    { const lb = lastBowl[V.col||0]; if(lb && heads[0].kind==='bowl') wheels.filter(w=>w.y > heads[0].y+5).sort((a,b)=>b.y-a.y).forEach(w=>lb.wheels.push({hand:anWheelHand(w, L), shots:w.shots})); }
+    const pitches = anPitches(gr);
     heads.forEach((h,hi)=>{
       const same = heads.slice(hi+1).find(x=>x.box===h.box);
       const nextY = h.box ? (same ? same.y : h.box.y0-1) : (hi+1<heads.length ? heads[hi+1].y : -1e9), nextI = hi+1<heads.length ? heads[hi+1].i : L.length;
@@ -3909,9 +3935,11 @@ async function readAnalystPdf(pdf, OPS, onPage){
         A.bowl.push({team:h.team, name:anName(h.name), type:h.type,
           overs:n[1]||'', w:+n[2]||0, r:+n[3]||0, econ:n[4]||'', dot:n[5]||'', bdry:n[6]||'', m:+n[7]||0, wd:+n[8]||0, nb:+n[9]||0,
           lengths:lens, notes:anSplitBullets(right, AN_BOWL_KEYS), vs:rows,
-          pitch: pm ? pm.dots : [], wheels: ws.map((w,i)=>({hand: ws.length===2 ? (i===0?'R':'L') : '', shots:w.shots}))});
+          pitch: pm ? pm.dots : [], wheels: (()=>{ const hs = ws.map(w=>anWheelHand(w, L)), ok = hs.every(Boolean) && (ws.length!==2 || hs[0]!==hs[1]); return ws.map((w,i)=>({hand: ok ? hs[i] : (ws.length===2 ? (i===0?'R':'L') : ''), shots:w.shots})); })()});
+          lastBowl[V.col||0] = A.bowl[A.bowl.length-1];
       }
     });
+    }
   }
   const FK = {'to 1-3 / reached the rope':'Deep balls (90%+ to the rope) held to 1-3 / reached the rope', 'reached the rope':'Deep balls (90%+ to the rope) held to 1-3 / reached the rope', 'in the last phase':'Fielding dismissals under pressure / in the last phase', 'phase':'Fielding dismissals under pressure / in the last phase'};   // labels that wrapped onto two lines
   Object.values(A.fielding).forEach(f=>Object.keys(f.items).forEach(k=>{ if(FK[k]){ f.items[FK[k]] = f.items[k]; delete f.items[k]; } }));
