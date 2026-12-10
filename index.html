@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v66';
+const APP_BUILD = 'v67';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2273,8 +2273,13 @@ function jumpTo(id){ const el = document.getElementById(id); if(el) window.scrol
 
 /* ---- Tab 2: Players: one row per player, opening to their batting, bowling and fielding ---- */
 /* names of the other side's players, noted when a report is read: they are never shown for review */
-function addOppNames(g, names){ g.oppNames = g.oppNames || []; (names||[]).forEach(n=>{ n = (n||'').trim(); if(n && !g.oppNames.some(x=>pkey(x)===pkey(n))) g.oppNames.push(n); }); }
-function isOppName(g, n){ return !!(g.oppNames||[]).some(x=>nmSame(x, n)); }
+function addOppNames(g, names, ours){
+  const mine = new Set((ours||[]).map(n=>pkey(n))); names = (names||[]).filter(n=>!mine.has(pkey(n))); g.oppNames = g.oppNames || []; (names||[]).forEach(n=>{ n = (n||'').trim(); if(n && !g.oppNames.some(x=>pkey(x)===pkey(n))) g.oppNames.push(n); }); }
+function isOppName(g, n){
+  if(!(g.oppNames||[]).some(x=>nmSame(x, n))) return false;
+  const an = g.analyst; if(an && [...(an.bat||[]), ...(an.bowl||[])].some(r=>nmSame(r.name, n))) return false;   // the analyst lists them on QLD's side, so they are ours
+  return true;
+}
 function playerGroups(g){
   const out = [];
   const put = (p, side)=>{ const k = pkey(p.name||''); let x = k ? out.find(y=>y.key===k && !y[side]) : null;
@@ -4177,7 +4182,7 @@ function openPlayStats(text){
 function psApply(){
   const R = psState; if(!R || !R.inns.length) return; const g = G();
   const saveToast = window.toast; let n = 0;
-  addOppNames(g, R.inns.flatMap(x=>x.code==='QLD' ? x.bowl.map(b=>b.name) : x.bat.map(b=>b.name)));
+  addOppNames(g, R.inns.flatMap(x=>x.code==='QLD' ? x.bowl.map(b=>b.name) : x.bat.map(b=>b.name)), R.inns.flatMap(x=>x.code==='QLD' ? x.bat.map(b=>b.name) : x.bowl.map(b=>b.name)));
   R.inns.forEach(x=>{
     const t = x.tabs[x.pickIdx];
     scf = {text:'', pick:t, r:{tabs:x.tabs, bat:x.bat, bowl:x.bowl, field:x.field, fow:x.fow, extras:x.extras, total:x.runs, overs:x.overs, wkts:x.wkts,
@@ -4274,7 +4279,7 @@ async function importAnalyst(file){
     if(!A.bat.length && !A.bowl.length) throw new Error('none');
     const again = !!g.analyst, problems = [];
     g.analyst = anCompact(A);
-    try{ const q = A.teams.find(t=>/qld|queensland/i.test(t)); if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name)); }catch(e){ console.warn(e); problems.push('opposition names: '+(e.message||e)); }
+    try{ const q = A.teams.find(t=>/qld|queensland/i.test(t)); if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name), [...A.bat, ...A.bowl].filter(x=>x.team===q).map(x=>x.name)); }catch(e){ console.warn(e); problems.push('opposition names: '+(e.message||e)); }
     let done; try{ done = anApply(g); }catch(e){ console.warn(e); problems.push('figures: '+(e.message||e)); done = []; }
     try{ anFillFielding(g); }catch(e){ console.warn(e); problems.push('fielding: '+(e.message||e)); }
     g.anLog = {at:new Date().toISOString(), bat:A.bat.length, bowl:A.bowl.length, problems};
