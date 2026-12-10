@@ -1199,7 +1199,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v64';
+const APP_BUILD = 'v65';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2672,7 +2672,8 @@ function phaseKpiTable(g, kind){
   const cols = phaseKpiCols(g, kind), noBlocks = !cols.some(c=>c.v);
   if(noBlocks){   // nothing in the Overs breakdown yet: the overall column falls back to the players' figures
     const a = teamSums([g], kind, 0), kv = kpiVals(kind, a);
-    if(a.srBalls || a.dotBalls || a.bnds) cols[3].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], '–', '–'];
+    const sc = String((g.scores||{})[kind==='bat'?'q1':'o1']||'').split('/');
+    if(a.srBalls || a.dotBalls || a.bnds) cols[3].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], sc.length===2&&has(sc[1])?sc[1]:'–', sc.length===2&&has(sc[0])?sc[0]:'–'];
   }
   const rows = [[kind==='bat'?'Runs scored':'Runs conceded',4],[kind==='bat'?'Wickets lost':'Wickets taken',5],[kind==='bat'?'S/R':'E/R',0],['Dot %',1],['4s/6s %',2],['Balls per boundary',3]];
   let low = '';
@@ -5051,8 +5052,7 @@ function bowlingDoc(g, name){
 function tabBatting(g){
   return `
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE('bat.summary')}</div></div>
-    <textarea class="xl" oninput="setG('battingSummary',this.value)">${esc(g.battingSummary)}</textarea>
+    <div class="panel-head"><div class="panel-title">Batting KPIs</div></div>
     ${teamKpiPanel('bat')}
   </div>
   <div class="panel" style="margin-top:22px;">
@@ -5060,7 +5060,11 @@ function tabBatting(g){
     ${isLtd(g) ? partFlat(g) : ['1','2'].map(inn=>partGroup(g, inn)).join('')}
     <div data-live="partSummary" style="margin-top:14px;">${partSummaryInner()}</div>
   </div>
-  ${milestonePanel(g, 'bat')}`;
+  ${milestonePanel(g, 'bat')}
+  <div class="panel" style="margin-top:22px;">
+    <div class="panel-head"><div class="panel-title">Batting comments (optional)</div></div>
+    <textarea class="xl" oninput="setG('battingSummary',this.value)">${esc(g.battingSummary)}</textarea>
+  </div>`;
 }
 const WICKETS = ['1st','2nd','3rd','4th','5th','6th','7th','8th','9th','10th'];
 function partOpen(g, inn){
@@ -5123,8 +5127,7 @@ function tabBowling(g){
   const s = S(), ms = s.bowlMetrics.filter(m=>kpiFor(m, g)), ltd = isLtd(g);
   return `
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE('bowl.summary')}</div></div>
-    <textarea class="xl" oninput="setG('bowlingSummary',this.value)">${esc(g.bowlingSummary)}</textarea>
+    <div class="panel-head"><div class="panel-title">Bowling KPIs</div></div>
     ${teamKpiPanel('bowl')}
     <div class="kpi-head">KPIs</div>
     <div class="kpi-list">
@@ -5137,7 +5140,11 @@ function tabBowling(g){
     </div>
     <div class="inline-add"><input type="text" id="new-metric" placeholder="New KPI" onkeydown="if(event.key==='Enter')addMetric()"><button onclick="addMetric()">Add KPI</button></div>
   </div>
-  <div style="margin-top:22px;">${milestonePanel(g, 'bowl')}</div>`;
+  <div style="margin-top:22px;">${milestonePanel(g, 'bowl')}</div>
+  <div class="panel" style="margin-top:22px;">
+    <div class="panel-head"><div class="panel-title">Bowling comments (optional)</div></div>
+    <textarea class="xl" oninput="setG('bowlingSummary',this.value)">${esc(g.bowlingSummary)}</textarea>
+  </div>`;
 }
 
 
@@ -5212,7 +5219,7 @@ function tabFielding(g){
     </div>
   </div>
   <div class="panel">
-    <div class="panel-head"><div class="panel-title">Fielding summary</div></div>
+    <div class="panel-head"><div class="panel-title">Fielding comments (optional)</div></div>
     <textarea class="xl" oninput="setG('fielding.notes',this.value)">${esc(f.notes)}</textarea>
   </div>`;
 }
