@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v71';
+const APP_BUILD = 'v72';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -5081,8 +5081,12 @@ function bowlingDoc(g, name){
     const wl = RV_LEN.map(([x,y,t])=>({t, n:pts.filter(p=>p[2]==='W' && p[1]>=x && p[1]<y).length})).filter(x=>x.n).sort((p,q)=>q.n-p.n); const wt = wl.reduce((m,x)=>m+x.n,0);
     if(wt>=2 && wl[0].n>=2) hi.push([wl[0].n===wt ? `All ${wt} wickets` : `${wl[0].n} of ${wt} wickets`, `from ${wl[0].t.toLowerCase()} balls`]); }
   { const m = played.reduce((s,i)=>s+i.m,0); if(m>=2) hi.push([plural(m,'maiden'), '']); }
-  const foot = ['Figures: ' + [inns.some(i=>i.sc)?'PlayCricket scorecard':'', inns.some(i=>i.all)?'ball by ball':''].filter(Boolean).join(' and '), pts.length ? 'Pitch maps and lengths: analyst report' : ''].filter(x=>x && x!=='Figures: ').join(' · ');
-  const body = `${table}${rvTwo(g, mapCards)}${mapLeg}${rvTwo(g, spellCards)}${rvTwo(g, vsCards)}${rvHigh(hi)}`;
+  const foot = ['Figures: ' + [inns.some(i=>i.sc)?'PlayCricket scorecard':'', inns.some(i=>i.all)?'ball by ball':''].filter(Boolean).join(' and '), pts.length ? 'Pitch maps, wagon wheels and lengths: analyst report' : ''].filter(x=>x && x!=='Figures: ').join(' · ');
+  // where the runs went: the analyst's wagon wheels for this bowler, against right- and left-handers
+  const bwheels = ((a && a.wheels) || []).map(w=>({hand: w.hand==='L'?'L':'R', shots: decPts(w.shots)})).filter(w=>w.shots.length);
+  const wheelCard = bwheels.length ? rvTwo(g, [rvCardBox('Where the runs went', `${bwheels.reduce((m,w)=>m+w.shots.length,0)} scoring shots`,
+    `<div style="display:flex;gap:10px;justify-content:center;">${bwheels.map(w=>`<div style="flex:1;max-width:${bwheels.length>1?'49':'60'}%;text-align:center;"><div class="rv-c">${rvWheelSvg(w.shots, w.hand)}</div><div class="rv-cap">v ${w.hand==='L'?'left':'right'}-handers</div></div>`).join('')}</div>`, 'wide')]) + `<div class="rv-leg"><span><i style="background:#3E6E9A"></i>1–3</span><span><i style="background:#E0A23E"></i>4</span><span><i style="background:#6E1B3C"></i>6</span></div>` : '';
+  const body = `${table}${rvTwo(g, mapCards)}${mapLeg}${wheelCard}${rvTwo(g, spellCards)}${rvTwo(g, vsCards)}${rvHigh(hi)}`;
   return rvShell(g, 'bowl', name, a && a.type ? a.type : (bowlerType(g, name)==='spin' ? 'Spin' : bowlerType(g, name)==='pace' ? 'Pace' : ''), big, bigSub, body, foot);
 }
 
