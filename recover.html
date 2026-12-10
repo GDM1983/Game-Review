@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Match Review: find and save my data</title>
+<title>Match Review: find, save and put back my data</title>
 <style>
   :root{--bg:#F4F1E8;--card:#fff;--tx:#1B1F1C;--mu:#5d665f;--ac:#6E1B3C;--bd:#E6E1D4;--ok:#2E7D5B;--bad:#B5453D;--warn:#8A6418;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
   @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15110f;--card:#201a18;--tx:#efe9e2;--mu:#a89f96;--ac:#e08aa8;--bd:#3a302c;--ok:#6fcf97;--bad:#ff8f86;--warn:#e0b25a}}
@@ -36,8 +36,8 @@
 <body>
 <main>
   <header>
-    <h1>Find and save my match data</h1>
-    <p>Read only: this page never changes, saves over or deletes anything. It only looks and lets you download copies.</p>
+    <h1>Find, save and put back my match data</h1>
+    <p>Steps 1 and 2 only look and let you download copies. Step 3 does one thing only: it adds games that are saved in the cloud but missing from a season list back onto that list. It never edits or deletes a game.</p>
   </header>
 
   <section class="card" id="localCard">
@@ -57,6 +57,12 @@
     </div>
     <div class="row"><button class="main" id="goCloud" disabled>Look in the cloud</button></div>
     <div id="cloudOut"></div>
+  </section>
+
+  <section class="card" id="fixCard" hidden>
+    <h2>3. Put missing games back</h2>
+    <p class="mu">These games are saved in the cloud but are not on any season list, which is why the app does not show them. Tick the ones to add. Before anything changes, a copy of the season record is downloaded to this device. Close the Match Review app on every other device and tab first.</p>
+    <div id="fixOut"></div>
   </section>
 
   <p class="mu">Next step: send the downloaded file(s) back to Claude in the chat. Do not use "Restore from backup" in the app until the contents have been checked, because restoring replaces what is there now.</p>
@@ -102,13 +108,13 @@ function gamesOf(db){
 /* ---------- 2. the cloud (read only: get / list, never set or delete) ---------- */
 let fb = null;
 try {
-  const [{initializeApp}, {getAuth, onAuthStateChanged, signInWithEmailAndPassword}, {getFirestore, collection, getDocs}] = await Promise.all([
+  const [{initializeApp}, {getAuth, onAuthStateChanged, signInWithEmailAndPassword}, {getFirestore, collection, getDocs, doc, getDoc, setDoc}] = await Promise.all([
     import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
     import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
     import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')]);
   const app = initializeApp({apiKey:'AIzaSyAiVNZO7GNDi7tAx0XC7A-HGFBrSYrhg2s', authDomain:'qc-session-planner.firebaseapp.com', projectId:'qc-session-planner', storageBucket:'qc-session-planner.firebasestorage.app', messagingSenderId:'877201142937', appId:'1:877201142937:web:da043fba4a27c3c205b408'});
   const auth = getAuth(app), db = getFirestore(app);
-  fb = {auth, db, collection, getDocs, signInWithEmailAndPassword};
+  fb = {auth, db, collection, getDocs, doc, getDoc, setDoc, signInWithEmailAndPassword};
   onAuthStateChanged(auth, u => {
     $('authOut').className = 'msg ' + (u ? 'ok' : '');
     $('authOut').textContent = u ? 'Signed in as ' + u.email : 'Not signed in. Sign in with your coach email to look in the cloud.';
@@ -150,7 +156,44 @@ $('goCloud').onclick = async () => {
     ${seasons.map(s => `<tr><td>${esc(s.rec.name)}</td><td>${(s.rec.games || []).length}</td><td>${esc(when(s.updated))}</td></tr>`).join('')}
     <tr><td>Index (season list)</td><td>${index && index.rec ? (index.rec.seasons || []).length + ' seasons' : 'missing'}</td><td>${index ? esc(when(index.updated)) : ''}</td></tr></table></div></details>`;
   $('dlAll').onclick = () => save(`match-review-cloud-everything-${stamp()}.json`, {note: 'Read-only export of the matchReview collection', exported: new Date().toISOString(), docs: docs});
+  renderFix({seasons, games, orphans, linked});
 };
+
+/* ---------- 3. put missing games back on a season list (the only write on this page) ---------- */
+const localPending = () => { try { const d = JSON.parse(localStorage.getItem('qb2xi-review:data:v1') || 'null'); return !!(d && d.pending); } catch(e){ return false; } };
+const hasContent = r => !!(String(r.opponent || '').trim() || r.date || (r.scores && (r.scores.q1 || r.scores.o1)) || (r.batters || []).length || (r.bowlers || []).length);
+const label = r => `${r.round || '?'} v ${String(r.opponent || '').trim() || '(no opponent)'}${r.date ? ' · ' + r.date : ''} · ${r.format || 'multi'}`;
+function renderFix(c){
+  const card = $('fixCard'), out = $('fixOut'); const cand = c.orphans;
+  if (!cand.length) { card.hidden = true; return; }
+  card.hidden = false;
+  const def = c.seasons.find(x => x.rec.programId === '2xi') || c.seasons[0];
+  out.innerHTML = (localPending() ? '<p class="msg bad"><b>This device has unsaved changes</b> that would overwrite the cloud the next time the app opens. Do not press the button below. Send the downloaded file from step 1 to Claude first.</p>' : '') + `
+    <label class="mu">Add to season</label>
+    <select id="fixSeason" style="font:16px inherit;width:100%;padding:10px;border-radius:8px;border:1px solid var(--bd);margin:4px 0 10px">${c.seasons.map(x => `<option value="${esc(x.id)}" ${x === def ? 'selected' : ''}>${esc(x.rec.name || x.id)} · ${esc(x.rec.programId || '')} · lists ${(x.rec.games || []).length} games</option>`).join('')}</select>
+    ${cand.map(g => `<label style="display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-bottom:1px solid var(--bd)"><input type="checkbox" class="fixPick" value="${esc(g.id)}" ${hasContent(g.rec) ? 'checked' : ''} style="width:auto;margin:3px 0 0"><span><b>${esc(label(g.rec))}</b><br><span class="mu">${(g.rec.batters || []).length} batters, ${(g.rec.bowlers || []).length} bowlers${g.rec.scores && g.rec.scores.q1 ? ' · ' + esc(g.rec.scores.q1) + ' v ' + esc(g.rec.scores.o1) : ''} · saved ${esc(when(g.updated))}${hasContent(g.rec) ? '' : ' · empty'}</span></span></label>`).join('')}
+    <div class="row"><button class="main" id="fixGo" ${localPending() ? 'disabled' : ''}>Put the ticked games back</button></div>
+    <div id="fixMsg" class="msg"></div>`;
+  $('fixGo').onclick = async () => {
+    const msg = $('fixMsg'), sid = $('fixSeason').value, picks = [...document.querySelectorAll('.fixPick:checked')].map(x => x.value);
+    if (!picks.length) { msg.className = 'msg bad'; msg.textContent = 'Tick at least one game.'; return; }
+    $('fixGo').disabled = true; msg.className = 'msg'; msg.textContent = 'Reading the season record…';
+    try {
+      const ref = fb.doc(fb.db, 'matchReview', sid), snap = await fb.getDoc(ref);
+      if (!snap.exists()) throw new Error('that season record is missing');
+      const cur = snap.data(); save(`season-record-before-fix-${stamp()}.json`, {id: sid, ...cur});
+      const rec = JSON.parse(cur.json); rec.games = Array.isArray(rec.games) ? rec.games : [];
+      const have = new Set(rec.games.map(g => g && g._bin)); let added = 0;
+      picks.forEach(id => { const g = c.orphans.find(o => o.id === id); if (!g || have.has(id)) return; rec.games.push({id: g.rec.id, _bin: id}); added++; });
+      if (!added) { msg.className = 'msg ok'; msg.textContent = 'Those games are already on the list.'; return; }
+      msg.textContent = 'Saving…';
+      await fb.setDoc(ref, {json: JSON.stringify(rec), updated: new Date().toISOString(), by: (fb.auth.currentUser && fb.auth.currentUser.email) || ''});
+      const back = JSON.parse((await fb.getDoc(ref)).data().json), ok = picks.every(id => back.games.some(g => g._bin === id));
+      msg.className = 'msg ' + (ok ? 'ok' : 'bad');
+      msg.textContent = ok ? `Done: ${added} game${added === 1 ? '' : 's'} added. The season now lists ${back.games.length} games. Now open the Match Review app and check the list.` : 'The save did not read back correctly. Do not open the app. Tell Claude.';
+    } catch (e) { msg.className = 'msg bad'; msg.textContent = 'Could not save: ' + (e.code || e.message) + '. Nothing was changed. Tell Claude.'; $('fixGo').disabled = false; }
+  };
+}
 </script>
 </body>
 </html>
