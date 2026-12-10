@@ -465,6 +465,13 @@
   .std-rate{display:flex;gap:4px;}
   .std-rate button{width:32px;height:32px;border-radius:8px;border:1.5px solid var(--line);background:var(--paper);font-family:var(--serif);font-weight:650;font-size:14px;color:var(--ink);cursor:pointer;}
   .std-rate button:hover{border-color:var(--turf-light);}
+  .casc-h{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;color:inherit;} .casc-h .panel-title{flex:1;margin:0;}
+  .casc-b{display:none;margin-top:14px;} .casc.open>.casc-b{display:block;} .casc.open>.casc-h .chev{transform:rotate(180deg);} .casc{margin-bottom:12px;} .casc .panel{box-shadow:none;border-color:var(--line);}
+  .casc-sub{font-size:12.5px;color:var(--ink-soft);} .pl-names .player-card{margin-bottom:8px;}
+  .cp-seg{margin:2px 0 12px;} .cp-stat{font-size:13.5px;color:var(--ink-soft);background:var(--bone);border-radius:10px;padding:10px 12px;margin-bottom:12px;}
+  .cp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);} .cp-row:last-of-type{border-bottom:0;}
+  .cp-row .cp-l{font-weight:650;font-size:14px;} .cp-row .std-rate button{width:36px;height:36px;}
+  .cp-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:12px;} .cp-more{margin-top:14px;border-top:1px dashed var(--line);padding-top:10px;} .cp-more summary{font-size:12.5px;font-weight:600;color:var(--ink-soft);cursor:pointer;}
   .std-rate button.sel{background:var(--turf);border-color:var(--turf);color:var(--bone);}
   .kpi-cells.ltd{grid-template-columns:86px 54px;}
   .fmt-chip{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--turf);background:rgba(110,27,60,0.08);border-radius:100px;padding:3px 9px;margin-top:6px;}
@@ -558,7 +565,7 @@ const LABEL_DEFS = [
     ['stat.played','Games played'],['stat.wins','Wins'],['stat.losses','Losses'],['stat.draws','Draws']]},
   {group:'Match review page', items:[
     ['dash.matches','Matches'],['dash.pulse','Season pulse'],['dash.wtp','Way to Play'],
-    ['tab.summary','Match summary'],['tab.players','Players'],['tab.batting','Batting'],['tab.bowling','Bowling'],['tab.fielding','Fielding'],['tab.wtp','Way to Play'],['tab.export','Export']]},
+    ['tab.summary','Match review'],['tab.players','Players'],['tab.batting','Batting'],['tab.bowling','Bowling'],['tab.fielding','Fielding'],['tab.wtp','Way to Play'],['tab.export','Export']]},
   {group:'Game summary', items:[
     ['gs.info','Match information'],['gs.round','Round'],['gs.opponent','Opponent'],['gs.venue','Venue'],['gs.date','Date'],['gs.result','Result'],
     ['gs.scorecard','Scorecard link'],['gs.sessions','Session breakdown'],['gs.overs','Overs breakdown'],['gs.standards','Game day standards'],['gs.scores','Innings scores'],['gs.summary','Match summary'],['gs.positives','Key positives'],
@@ -2022,7 +2029,7 @@ function md_matchHeroInner(g){
 }
 function renderMatch(){
   const g = G();
-  const tabs = [['summary',L('tab.summary')],['players',L('tab.players'),playerGroups(g).length],['wtp',L('tab.wtp')],['export',L('tab.export')]];
+  const tabs = [['summary',L('tab.summary')],['players',L('tab.players'),playerGroups(g).length],['export',L('tab.export')]];
   let body = '';
   if(view.tab==='players') body = tabPlayers(g);
   else if(view.tab==='wtp') body = tabWtp(g);
@@ -2044,7 +2051,32 @@ function renderMatch(){
 }
 
 /* ---- Tab 1: Game summary ---- */
-function tabSummary(g){
+function matchInfoInner(g){
+  const s = S();
+  return `
+    <div class="field-row three">
+      <div><label class="field-label">${LE('gs.round')}</label><input type="text" inputmode="numeric" value="${esc(g.round)}" oninput="setG('round',this.value)"></div>
+      <div><label class="field-label">${LE('gs.opponent')}</label><input type="text" list="dl-opponents" value="${esc(g.opponent)}" oninput="setG('opponent',this.value)"></div>
+      <div><label class="field-label">${LE('gs.venue')}</label><input type="text" value="${esc(g.venue)}" oninput="setG('venue',this.value)"></div>
+    </div>
+    <div class="field-row">
+      <div><label class="field-label">${LE('gs.date')}</label><input type="date" value="${esc(g.date)}" onchange="setG('date',this.value)"></div>
+      <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div></div>
+    </div>
+    <label class="field-label">Format</label>
+    <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div>
+    ${isLtd(g)?`<label class="field-label">Toss outcome</label>
+    <div class="seg">${[['bat','Batted first'],['bowl','Bowled first']].map(([v,l])=>`<button class="${g.battedFirst===v?'on':''}" onclick="setGR('battedFirst', G().battedFirst==='${v}'?'':'${v}')">${l}</button>`).join('')}</div>`:''}
+    <label class="field-label">${LE('gs.scorecard')}</label>
+    <div class="url-row">
+      <input type="url" placeholder="https://" value="${esc(g.scorecardUrl)}" oninput="setScorecard(this.value)">
+      <button class="ghost-btn" onclick="openScorecard()">Open</button>
+      <button class="primary-btn" onclick="openScorecardFill()">Fill from scorecard</button>
+      <button class="primary-btn" onclick="openFill()">Fill from ball by ball</button>
+      <button class="primary-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Add analyst report'}</button>
+    </div>`;
+}
+function tabSummaryOld(g){
   const s = S();
   const o = g.opponent || 'Opponent';
   return `
@@ -2165,13 +2197,35 @@ function playerShellBody(p, list, figHtml){
 }
 
 /* ---- Tab 1: Match summary: the match, then team batting, bowling and fielding on one page ---- */
+let cascOpen = new Set();
+function toggleCasc(id){
+  const el = document.getElementById('cc-'+id); if(!el) return;
+  const open = el.classList.toggle('open'); el.querySelector('.casc-h').setAttribute('aria-expanded', open);
+  if(open) cascOpen.add(id); else cascOpen.delete(id);
+}
+function casc(id, title, inner, sub){
+  const open = cascOpen.has(id);
+  return `<div class="panel casc ${open?'open':''}" id="cc-${id}"><button class="casc-h" aria-expanded="${open}" onclick="toggleCasc('${id}')"><span class="panel-title">${title}</span>${sub?`<span class="casc-sub">${esc(sub)}</span>`:''}${chevron()}</button><div class="casc-b">${inner}</div></div>`;
+}
+/* the players of a match, one arrow each, opening to the ratings for batting or for bowling */
+function playerNamesList(g, kind){
+  const groups = playerGroups(g);
+  if(!groups.length) return `<div class="muted" style="margin-top:12px">No players yet. Fill the match from the scorecard, ball by ball or the analyst report, or add players under Players.</div>`;
+  return `<div class="pl-names" style="margin-top:16px"><div class="field-label" style="margin-top:0">Players</div>${groups.map(x=>coachPlayerCard(g, x, kind)).join('')}</div>`;
+}
 function tabMatchSummary(g){
-  const secs = [['ms-match','Match'],['ms-bat',L('tab.batting')],['ms-bowl',L('tab.bowling')],['ms-field',L('tab.fielding')]];
-  return `<nav class="jump">${secs.map(([id,l])=>`<button onclick="jumpTo('${id}')">${esc(l)}</button>`).join('')}</nav>
-  <section id="ms-match">${tabSummary(g)}</section>
-  <h2 class="ms-head" id="ms-bat">${LE('tab.batting')}</h2>${tabBatting(g)}
-  <h2 class="ms-head" id="ms-bowl">${LE('tab.bowling')}</h2>${tabBowling(g)}
-  <h2 class="ms-head" id="ms-field">${LE('tab.fielding')}</h2>${tabFielding(g)}`;
+  const ltd = isLtd(g);
+  const inner = `<textarea class="xl" oninput="setG('summary',this.value)">${esc(g.summary)}</textarea>
+    <div style="margin-top:14px">`
+    + casc('wtp', LE('tab.wtp'), tabWtp(g))
+    + casc('scores', LE('gs.scores'), `<div data-live="innScores">${innScoresInner()}</div>`)
+    + sessionPanel(g)
+    + (ltd ? casc('std', LE('gs.standards'), standardsPanel(g)) : '')
+    + casc('bat', LE('tab.batting'), tabBatting(g) + (ltd ? playerNamesList(g, 'bat') : ''))
+    + casc('bowl', LE('tab.bowling'), tabBowling(g) + (ltd ? playerNamesList(g, 'bowl') : ''))
+    + casc('field', LE('tab.fielding'), tabFielding(g))
+    + `</div>`;
+  return casc('info', LE('gs.info'), matchInfoInner(g)) + casc('summary', LE('gs.summary'), inner);
 }
 function jumpTo(id){ const el = document.getElementById(id); if(el) window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - 70, behavior:'smooth'}); }
 
@@ -2203,7 +2257,83 @@ function tabPlayers(g){
     ${groups.map(x=>playerGroupCard(g, x)).join('')}
     <button class="add-btn" onclick="addItem('batters')">+ Add player</button>`;
 }
-function playerGroupCard(g, x){
+function playerGroupCard(g, x){ return isLtd(g) ? coachPlayerCard(g, x) : playerGroupCardOld(g, x); }
+/* ---- Coach assessment: every player gets the five focus ratings and an optional comment, kept apart for batting and bowling ---- */
+function prRec(g, name, kind, make){
+  const k = pkey(name); if(!k) return null;
+  if(make){ g.pr = g.pr||{}; g.pr[k] = g.pr[k]||{}; g.pr[k][kind] = g.pr[k][kind]||{comment:''}; }
+  return ((g.pr||{})[k]||{})[kind] || null;
+}
+function prAny(r){ return !!r && (WTP_KEYS.some(k=>+r[k]>0) || !!String(r.comment||'').trim()); }
+function prKind(x){ const t = (view.pRate||{})[x.id]; return t || (x.bat ? 'bat' : x.bowl ? 'bowl' : 'bat'); }
+function prSetKind(id, kind){ view.pRate = view.pRate||{}; view.pRate[id] = kind; render(); }
+function prSetRating(id, kind, key, n){
+  const g = G(), x = groupById(id); if(!x) return;
+  const r = prRec(g, groupName(x), kind, true); if(!r){ toast('Add the player name first'); return; }
+  r[key] = (+r[key]===n) ? 0 : n; touchGame(g); render();
+}
+function prSetComment(id, kind, v){
+  const g = G(), x = groupById(id); if(!x) return;
+  const r = prRec(g, groupName(x), kind, true); if(!r) return;
+  r.comment = v; touchGame(g);
+}
+function prStat(g, x, kind){
+  const name = groupName(x); if(!name) return 'Add the name above, then rate.';
+  try{
+    if(kind==='bat'){
+      const pl = rvBatInns(g, name).filter(i=>i.played);
+      if(pl.length) return pl.map(i=>`${i.r}${i.no?'*':''} off ${i.b}${i.b?` · SR ${f1(i.r/i.b*100)}`:''}${(i.f||i.s)?` · ${i.f}×4 ${i.s}×6`:''}${i.out?` · ${i.out}`:''}`).join('   |   ');
+    } else {
+      const pl = rvBowlInns(g, name).filter(i=>i.played);
+      if(pl.length) return pl.map(i=>`${i.o}-${i.m}-${i.r}-${i.w}${i.balls?` · econ ${f1(i.r/(i.balls/6))}`:''}`).join('   |   ');
+    }
+  }catch(e){}
+  const p = x[kind], f = p ? (kind==='bat' ? batFig(p) : bowlFig(p)) : '';
+  return f && f!=='–' ? f : (kind==='bat' ? 'Did not bat, or no figures yet.' : 'Did not bowl, or no figures yet.');
+}
+function coachPlayerCard(g, x, fixed){
+  const pid = fixed ? x.id+'-'+fixed : x.id;
+  const open = openPlayers.has(pid), name = groupName(x), kind = fixed || prKind(x), r = name ? prRec(g, name, kind) : null;
+  const rows = WTP_KEYS.map(k=>`<div class="cp-row"><span class="cp-l" title="${esc(wtpDesc(k))}">${esc(wtpLabel(k))}</span>
+      <div class="std-rate">${[1,2,3,4,5].map(n=>`<button class="${r&&+r[k]===n?'sel':''}" onclick="prSetRating('${x.id}','${kind}','${k}',${n})">${n}</button>`).join('')}</div></div>`).join('');
+  const side = plSide(x), tabs = [['bat','Batting', x.bat], ['bowl','Bowling', x.bowl], ['field','Fielding', true]];
+  let sec = '';
+  if(side==='field') sec = playerFieldingHtml(g, x);
+  else { const list = side==='bat' ? 'batters' : 'bowlers', p = x[side];
+    if(p){ SHELL_INNER = true; try{ sec = playerCard(p, list); } finally { SHELL_INNER = false; } }
+    else sec = `<button class="add-btn" onclick="addRole('${x.id}','${list}')">+ Add ${side==='bat'?'batting':'bowling'}</button>`; }
+  const done = ['bat','bowl'].some(k=>prAny(name ? prRec(g, name, k) : null));
+  return `<div class="player-card pl ${open?'open':''}" id="pc-${pid}">
+    <button class="pc-toggle" aria-expanded="${open}" onclick="togglePlayer('${pid}')">
+      <span class="pl-head"><span data-live="plName" data-arg="${x.id}">${name?`<span class="pc-name">${esc(name)}</span>`:'<span class="pc-name placeholder">New player</span>'}</span>${(fixed ? prAny(r) : done)?' <span class="muted" style="font-size:12px">· rated</span>':''}</span>${chevron()}
+    </button>
+    <div class="pc-body">
+      ${fixed ? '' : `<div class="seg pl-tabs cp-seg"><button class="${kind==='bat'?'on':''}" onclick="prSetKind('${x.id}','bat')">Batting</button><button class="${kind==='bowl'?'on':''}" onclick="prSetKind('${x.id}','bowl')">Bowling</button></div>`}
+      <div class="cp-stat">${esc(prStat(g, x, kind))}</div>
+      ${rows}
+      <label class="field-label">Comment (optional)</label>
+      <textarea placeholder="Anything you want to add for ${esc(name||'this player')}…" oninput="prSetComment('${x.id}','${kind}',this.value)">${esc((r&&r.comment)||'')}</textarea>
+      <div class="cp-actions"><button class="ghost-btn" onclick="prDownload('${x.id}','${kind}')">Download PDF</button></div>
+      <details class="cp-more"><summary>Edit figures, fielding, name</summary>
+        <div class="pc-body-top" style="margin-top:10px">
+          <div><label class="field-label" style="margin-top:0">Player name</label>
+            <input type="text" data-name="${x.id}" list="dl-players" value="${esc(name)}" oninput="setPlayerName('${x.id}',this.value)"></div>
+          <button class="tool-btn danger" onclick="removeGroup('${x.id}')">Remove player</button>
+        </div>
+        <div class="seg pl-tabs" style="margin-top:10px">${tabs.map(([k,l,on])=>`<button class="${side===k?'on':''}${on?'':' off'}" onclick="setPlSide('${x.id}','${k}')">${l}</button>`).join('')}</div>
+        <div class="pl-sec">${sec}</div>
+      </details>
+    </div>
+  </div>`;
+}
+function prDownload(id, kind){
+  const g = G(), x = groupById(id); if(!x) return; const name = groupName(x);
+  if(!name){ toast('Add the player name first'); return; }
+  const doc = kind==='bowl' ? bowlingDoc(g, name) : battingDoc(g, name);
+  const fn = `${name} ${kind==='bowl'?'bowling':'batting'} review ${g.opponent||''}`.replace(/[^\p{L}\p{N} ._-]/gu,'').replace(/\s+/g,' ').trim() + '.pdf';
+  openDoc(docHtml([doc], `${name} ${kind==='bowl'?'bowling':'batting'} review`, {auto:true, filename:fn}));
+}
+function playerGroupCardOld(g, x){
   const open = openPlayers.has(x.id), side = plSide(x), name = groupName(x);
   const tabs = [['bat','Batting', x.bat], ['bowl','Bowling', x.bowl], ['field','Fielding', true]];
   let sec = '';
@@ -2232,6 +2362,7 @@ function setPlayerName(id, v){
   const old = pkey(groupName(x));
   [x.bat, x.bowl].forEach(p=>{ if(p) p.name = v; });
   if(old && g.pfield[old] && pkey(v)!==old){ g.pfield[pkey(v)] = g.pfield[old]; delete g.pfield[old]; }
+  if(old && g.pr && g.pr[old] && pkey(v) && pkey(v)!==old && !g.pr[pkey(v)]){ g.pr[pkey(v)] = g.pr[old]; delete g.pr[old]; }
   touchGame(g); live();
 }
 function addRole(id, list){
@@ -3456,13 +3587,28 @@ const DOC_CSS = `
   .rv-wkr{display:grid;grid-template-columns:12px minmax(0,1fr) auto;gap:6px;align-items:center;font-size:10.5px;padding-top:3px;} .rv-wkr i{width:9px;height:9px;border-radius:50%;background:#101B2E;} .rv-wkr em{font-style:normal;color:#565F59;}
   .rv-hi{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:16px;row-gap:3px;} .rv-hi div{display:flex;gap:8px;align-items:baseline;font-size:11px;} .rv-hi i{flex-shrink:0;width:7px;height:7px;border-radius:50%;background:#E0A23E;}
   .rv-foot{margin-top:auto;padding:10px 22px 4px;display:flex;justify-content:space-between;gap:12px;font-size:9px;color:#8A918C;}
+  .cb{border:1px solid #E6E1D4;border-radius:10px;padding:10px 14px;background:#FBF7F8;margin-bottom:4px;} .cb-t{font-family:'Fraunces',serif;font-weight:650;font-size:13px;color:#6E1B3C;margin-bottom:4px;}
+  .cb-row{display:grid;grid-template-columns:1fr auto 46px;gap:10px;align-items:center;font-size:11px;padding:2px 0;} .cb-row b{text-align:right;font-size:11px;} .cb-dots{display:flex;gap:4px;} .cb-dots i{width:11px;height:11px;border-radius:50%;border:1.4px solid #6E1B3C;background:#fff;} .cb-dots i.on{background:#6E1B3C;}
+  .cb-c{margin-top:6px;padding-top:6px;border-top:1px solid #E6E1D4;font-size:11px;line-height:1.5;color:#1B1F1C;}
   @media print{body{background:#fff;} .d-bar{display:none;} .d-page{margin:0;box-shadow:none;width:190mm;min-height:0;}}
 `;
-function docHtml(pages, title){
+function docHtml(pages, title, opts){
+  opts = opts || {};
   const fit = `function fit(){ var max = 277/25.4*96*0.93; document.querySelectorAll('.d-page').forEach(function(p){ p.style.zoom = 1; var h = p.scrollHeight; if(h > max) p.style.zoom = (max/h).toFixed(3); }); }
     window.addEventListener('load', fit); window.addEventListener('beforeprint', fit);`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,450;9..144,560;9..144,650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet"><style>${DOC_CSS}</style></head><body>
-    <div class="d-bar"><button onclick="window.print()">Print or save PDF</button></div>${pages.join('')}<script>${fit}<\/script></body></html>`;
+  const one = pages.length===1;
+  const dl = `var FN = ${JSON.stringify(opts.filename||'review.pdf').replace(/</g,'\\u003c')};
+    function dl(){ var b = document.getElementById('dl'); if(!b) return; var pg = document.querySelector('.d-page');
+      if(!window.html2pdf){ b.textContent = 'Loading…'; if((dl.n = (dl.n||0)+1) < 12) return setTimeout(dl, 700); b.textContent = 'Could not load. Use Print or save PDF'; return; }
+      b.textContent = 'Making PDF…'; var z = pg.style.zoom, mg = pg.style.margin, sh = pg.style.boxShadow; pg.style.zoom = 1; pg.style.margin = '0'; pg.style.boxShadow = 'none'; window.scrollTo(0,0);
+      var go = function(){ var W = pg.offsetWidth, H = pg.scrollHeight, fmt = [W, Math.max(H, Math.round(W*297/210))];
+        html2pdf().set({margin:0, filename:FN, image:{type:'jpeg', quality:0.96}, html2canvas:{scale:2, useCORS:true, backgroundColor:'#ffffff', x:0, y:0, scrollX:0, scrollY:0, windowWidth:W}, jsPDF:{unit:'px', format:fmt, orientation:'portrait', hotfixes:['px_scaling']}}).from(pg).save()
+          .then(function(){ pg.style.zoom = z; pg.style.margin = mg; pg.style.boxShadow = sh; b.textContent = 'Download PDF'; }).catch(function(){ pg.style.zoom = z; pg.style.margin = mg; pg.style.boxShadow = sh; b.textContent = 'Could not make the PDF. Use Print or save PDF'; }); };
+      (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function(){ setTimeout(go, 250); });
+    }
+    ${opts.auto && one ? "window.addEventListener('load', function(){ setTimeout(dl, 500); });" : ''}`;
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,450;9..144,560;9..144,650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">${one?'<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>':''}<style>${DOC_CSS}</style></head><body>
+    <div class="d-bar">${one?'<button id="dl" onclick="dl()">Download PDF</button>':''}<button onclick="window.print()">Print or save PDF</button></div>${pages.join('')}<script>${fit}${one?dl:''}<\/script></body></html>`;
 }
 function openDoc(html){
   const w = window.open('', '_blank');
@@ -4389,13 +4535,19 @@ function rvAnSpells(g, a){
   return out;
 }
 function rvPh(msg, tall){ return `<div class="rv-ph${tall?' tall':''}">${esc(msg)}</div>`; }
+function coachBlock(g, kind, name){
+  const r = prRec(g, name, kind); if(!prAny(r)) return '';
+  const rows = WTP_KEYS.map(k=>{ const n = +r[k]||0; return `<div class="cb-row"><span>${esc(wtpLabel(k))}</span><span class="cb-dots">${[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</span><b>${n?n+' / 5':'–'}</b></div>`; }).join('');
+  const c = String(r.comment||'').trim();
+  return `<div class="rv-pad"><div class="cb"><div class="cb-t">Coach assessment</div>${rows}${c?`<div class="cb-c">${esc(c).replace(/\n/g,'<br>')}</div>`:''}</div></div>`;
+}
 function rvShell(g, kind, name, sub, big, bigSub, body, foot){
   const prog = g._prog || progShort(S().programId), org = g._org || L('app.org') || 'Queensland Cricket';
   const meta = [`QLD ${prog} v ${g.opponent||'Opponent'}`, g.round ? `Round ${g.round}` : '', g.venue, fmtDate(g.date), sub].filter(Boolean).join(' · ');
   return `<section class="d-page rv">
     <header class="rv-head"><div class="rv-hl"><div class="rv-kind">Match ${kind==='bat'?'batting':'bowling'} review</div><h1>${esc(name)}</h1><div class="rv-meta">${esc(meta)}</div></div>
       <div class="rv-hr"><div class="rv-big">${big}</div>${bigSub?`<div class="rv-bigsub">${esc(bigSub)}</div>`:''}</div></header>
-    ${body}
+    ${coachBlock(g, kind, name)}${body}
     <footer class="rv-foot"><span>${esc(foot)}</span><span>${esc(org)}</span></footer>
   </section>`;
 }
