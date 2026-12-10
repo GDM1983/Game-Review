@@ -444,6 +444,8 @@
   .ob-table{margin-top:14px;}
   .ob-table + .ob-table{margin-top:24px;}
   .ob-title{font-family:var(--serif);font-weight:650;font-size:15px;color:var(--turf);margin-bottom:8px;}
+  .an-status{font-size:13px;line-height:1.45;margin:10px 0;padding:9px 12px;border-radius:10px;background:var(--bg-soft,#f4f1ea);}
+  .an-status.ok{border-left:3px solid #3c8b69;} .an-status.none{border-left:3px solid #c89339;} .an-status .bad{color:#b5453d;font-weight:600;}
   .ob-row{display:grid;grid-template-columns:112px repeat(6,minmax(54px,1fr)) minmax(180px,2.4fr);gap:6px;align-items:center;margin-bottom:6px;min-width:700px;font-variant-numeric:tabular-nums;}
   .ob-row input{padding:7px 6px;text-align:center;font-size:13px;min-width:0;}
   .ob-head{font-size:11px;font-weight:700;color:var(--ink-soft);margin-bottom:4px;grid-template-columns:112px repeat(6,minmax(54px,1fr)) minmax(56px,.8fr) minmax(56px,.8fr) minmax(56px,.8fr);}
@@ -1199,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v65';
+const APP_BUILD = 'v66';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2297,6 +2299,7 @@ function tabPlayers(g){
   const groups = playerGroups(g), anyOpen = groups.some(x=>openPlayers.has(x.id));
   return `<div class="group-title"><span>${LE('tab.players')}</span>
       ${groups.length>1 ? `<button class="tool-btn" onclick="setAllGroups(${!anyOpen})">${anyOpen?'Collapse all':'Expand all'}</button>` : ''}</div>
+    ${anStatusHtml(g)}
     ${groups.map(x=>playerGroupCard(g, x)).join('')}
     <button class="add-btn" onclick="addItem('batters')">+ Add player</button>`;
 }
@@ -4043,7 +4046,23 @@ function anX(kind, r){
 /* records for a player: [{n (team innings), rec}] */
 function anRecs(g, kind, name){
   const an = g.analyst; if(!an) return [];
-  return (kind==='bat' ? an.bat : an.bowl).filter(r=>nmSame(r.name, name)).map(r=>({n: r.n||1, rec:anX(kind, r)}));
+  const all = kind==='bat' ? an.bat : an.bowl;
+  let hit = all.filter(r=>nmSame(r.name, name));
+  if(!hit.length){   // names written differently (Sam / Samuel / S): use the surname when only one player in the report has it
+    const sur = n=>{ const w = (n||'').trim().toLowerCase().split(/\s+/); return w[w.length-1]; };
+    const names = [...new Set(all.map(r=>r.name))], same = names.filter(n=>sur(n)===sur(name));
+    if(sur(name) && same.length===1) hit = all.filter(r=>r.name===same[0]);
+  }
+  return hit.map(r=>({n: r.n||1, rec:anX(kind, r)}));
+}
+/* A plain-words line on whether the analyst report is attached to this match, and who in it didn't match */
+function anStatusHtml(g){
+  const an = g.analyst, log = g.anLog || null;
+  if(!an) return `<div class="an-status none">Analyst report: not added to this match yet. Add it with <b>Add match data</b> under Match info.${log && log.error ? ` <span class="bad">Last try: ${esc(log.error)}</span>` : ''}</div>`;
+  const bw = (an.bat||[]).filter(x=>x.wheel && x.wheel.length).length, bp = (an.bowl||[]).filter(x=>x.pitch && x.pitch.length).length;
+  const miss = playerGroups(g).map(x=>groupName(x)).filter(n=>n && !anRecs(g,'bat',n).length && !anRecs(g,'bowl',n).length);
+  const bits = [`${plural((new Set((an.bat||[]).map(x=>x.name))).size,'batter')} (${bw} wagon wheel${bw===1?'':'s'})`, `${plural((new Set((an.bowl||[]).map(x=>x.name))).size,'bowler')} (${bp} pitch map${bp===1?'':'s'})`];
+  return `<div class="an-status ok">Analyst report added: ${bits.join(', ')}.${miss.length ? ` <span class="bad">Not found in the report: ${esc(miss.join(', '))}.</span>` : ''}${log && log.problems && log.problems.length ? ` <span class="bad">Problem while filling in: ${esc(log.problems.join('; '))}</span>` : ''}</div>`;
 }
 const encPts = a=>(a||[]).map(x=>x.join(',')).join(';');
 const decPts = s=>(s||'').split(';').filter(Boolean).map(x=>{ const [a,b,c] = x.split(','); return [+a, +b, c==='W'?'W':+c]; });
@@ -4253,14 +4272,19 @@ async function importAnalyst(file){
       const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;
       A = await readAnalystPdf(pdf, lib.OPS, (i,n)=>{ if(i%10===0) toast(`Reading page ${i} of ${n}…`); }); }
     if(!A.bat.length && !A.bowl.length) throw new Error('none');
-    const again = !!g.analyst;
+    const again = !!g.analyst, problems = [];
     g.analyst = anCompact(A);
-    { const q = A.teams.find(t=>/qld|queensland/i.test(t)); if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name)); }
-    const done = anApply(g); anFillFielding(g);
+    try{ const q = A.teams.find(t=>/qld|queensland/i.test(t)); if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name)); }catch(e){ console.warn(e); problems.push('opposition names: '+(e.message||e)); }
+    let done; try{ done = anApply(g); }catch(e){ console.warn(e); problems.push('figures: '+(e.message||e)); done = []; }
+    try{ anFillFielding(g); }catch(e){ console.warn(e); problems.push('fielding: '+(e.message||e)); }
+    g.anLog = {at:new Date().toISOString(), bat:A.bat.length, bowl:A.bowl.length, problems};
     touchGame(g); touchSeason(S()); render();
     toast(`Analyst report ${again ? 'updated' : 'added'}: read ${A.bat.length} batters (${A.bat.filter(x=>x.wheel&&x.wheel.length).length} with wagon wheels) and ${A.bowl.length} bowlers (${A.bowl.filter(x=>x.pitch&&x.pitch.length).length} with pitch maps). ${done.join(', ')}`);
     publishReviews(true);
-  }catch(e){ console.warn(e); toast(e && e.message==='load' ? 'Could not load the PDF reader, check the connection' : 'That file doesn\'t look like the analyst\'s match analysis'); }
+  }catch(e){ console.warn(e);
+    const msg = e && e.message==='load' ? 'Could not load the PDF reader, check the connection' : (e && e.message==='none' ? 'That file doesn\'t look like the analyst\'s match analysis' : 'Could not finish reading it: '+((e && e.message)||e));
+    try{ g.anLog = g.analyst ? {at:new Date().toISOString(), problems:[msg]} : {at:new Date().toISOString(), error:msg}; touchGame(g); render(); }catch(_){}
+    toast(msg); }
 }
 
 /* ============================= ANALYST REPORT, WEB PAGE VERSION =============================
@@ -4890,7 +4914,7 @@ function battingDoc(g, name){
   // wagon wheels
   const wheels = inns.map(i=>{ const t = `Wagon wheel · ${lbl(i.n)}`;
     if(!i.played) return rvCardBox(t, '', rvPh(i.dnb ? 'Did not bat' : 'Not entered yet', true));
-    if(!i.an) return rvCardBox(t, `${i.r}${i.no?'*':''} (${i.b})`, rvPh('Comes from the analyst report', true));
+    if(!i.an) return rvCardBox(t, `${i.r}${i.no?'*':''} (${i.b})`, rvPh(g.analyst ? 'No entry for this player in the analyst report' : 'Comes from the analyst report', true));
     const shots = decPts(i.an.wheel), h = i.an.hand || hand;
     return rvCardBox(t, `${i.r}${i.no?'*':''} (${i.b})`, `<div class="rv-c">${rvWheelSvg(shots, h)}</div><div class="rv-cap">${esc(rvWheelSum(shots, h, i.f, i.s))}</div>`); });
   const anyOut = inns.some(i=>i.an && decPts(i.an.wheel).some(x=>x[2]==='W'));
