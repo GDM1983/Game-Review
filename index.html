@@ -2220,9 +2220,8 @@ function tabMatchSummary(g){
     + casc('wtp', LE('tab.wtp'), tabWtp(g))
     + casc('scores', LE('gs.scores'), `<div data-live="innScores">${innScoresInner()}</div>`)
     + sessionPanel(g)
-    + (ltd ? casc('std', LE('gs.standards'), standardsPanel(g)) : '')
-    + casc('bat', LE('tab.batting'), tabBatting(g) + (ltd ? playerNamesList(g, 'bat') : ''))
-    + casc('bowl', LE('tab.bowling'), tabBowling(g) + (ltd ? playerNamesList(g, 'bowl') : ''))
+    + casc('bat', LE('tab.batting'), tabBatting(g) + playerNamesList(g, 'bat'))
+    + casc('bowl', LE('tab.bowling'), tabBowling(g) + playerNamesList(g, 'bowl'))
     + casc('field', LE('tab.fielding'), tabFielding(g))
     + `</div>`;
   return casc('info', LE('gs.info'), matchInfoInner(g)) + casc('summary', LE('gs.summary'), inner);
@@ -2257,7 +2256,7 @@ function tabPlayers(g){
     ${groups.map(x=>playerGroupCard(g, x)).join('')}
     <button class="add-btn" onclick="addItem('batters')">+ Add player</button>`;
 }
-function playerGroupCard(g, x){ return isLtd(g) ? coachPlayerCard(g, x) : playerGroupCardOld(g, x); }
+function playerGroupCard(g, x){ return coachPlayerCard(g, x); }
 /* ---- Coach assessment: every player gets the five focus ratings and an optional comment, kept apart for batting and bowling ---- */
 function prRec(g, name, kind, make){
   const k = pkey(name); if(!k) return null;
