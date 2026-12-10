@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v76';
+const APP_BUILD = 'v77';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4911,13 +4911,13 @@ function rvPhaseDefs(g){ const f = fmtOf(g);
   return f==='od' ? [['Powerplay','1–10',1,10],['Middle','11–40',11,40],['Death','41–50',41,50]]
     : f==='t20' ? [['Powerplay','1–4',1,4],['Middle','5–15',5,15],['Death','16–20',16,20]] : null; }
 function rvMiniTable(head, rows){
-  const cols = `grid-template-columns:1.5fr repeat(${head.length-1}, minmax(0,1fr))`;
+  const cols = `grid-template-columns:${head.length>5 ? '1.9fr' : '1.6fr'} repeat(${head.length-1}, minmax(0,1fr))`;
   return `<div class="rv-tab" style="margin:2px 0 0;"><div class="rv-tr rv-th" style="${cols}"><span></span>${head.slice(1).map(h=>`<span>${h}</span>`).join('')}</div>
     ${rows.map(r=>`<div class="rv-tr${r.cls?' '+r.cls:''}" style="${cols}">${r.cells.map((c,i)=>`<span${i===0?' class="rv-l"':''}>${c}</span>`).join('')}</div>`).join('')}</div>`;
 }
 function rvPhaseCard(g, kind, inns, a){
   const defs = rvPhaseDefs(g); if(!defs) return '';
-  const balls = inns.flatMap(i=>i.mine||[]), lab = d=>`<b>${d[0]}</b> <span class="rv-mut">${d[1]}</span>`;
+  const balls = inns.flatMap(i=>i.mine||[]), lab = d=>`<b>${d[0]}</b> <span class="rv-mut" style="margin-left:3px;white-space:nowrap;">${d[1]}</span>`;
   const none = d=>({cls:'rv-dim', cells:[lab(d), '–','–','–','–','–','–']});
   if(kind==='bat'){
     if(!balls.length) return '';
@@ -5464,7 +5464,7 @@ function phaseColsFilled(g, kind){
 }
 function rvTeamPhaseRows(g, balls, kind){
   const defs = rvPhaseDefs(g); if(!defs || !balls.length) return null;
-  return defs.map(d=>{ const lab = `<b>${d[0]}</b> <span class="rv-mut">${d[1]}</span>`, bs = balls.filter(x=>x.over>=d[2] && x.over<=d[3]), legal = bs.filter(x=>!x.nb && !x.wd).length;
+  return defs.map(d=>{ const lab = `<b>${d[0]}</b> <span class="rv-mut" style="margin-left:3px;white-space:nowrap;">${d[1]}</span>`, bs = balls.filter(x=>x.over>=d[2] && x.over<=d[3]), legal = bs.filter(x=>!x.nb && !x.wd).length;
     if(!legal) return {cls:'rv-dim', cells:[lab,'–','–','–','–','–','–']};
     const runs = bs.reduce((m,x)=>m+x.bat+x.nb+x.wd+x.b+x.lb,0), dots = bs.filter(x=>!x.nb && !x.wd && x.bat===0 && !x.b && !x.lb).length;
     return {cells:[lab, ballsToOvers(legal), runs, bs.filter(x=>x.out).length, f2(runs/(legal/6)), Math.round(dots/legal*100)+'%', bs.filter(x=>x.bat===4||x.bat===6).length]}; });
@@ -5506,7 +5506,8 @@ function teamSummaryPage(g, full){
   const scoreRows = order.map(k=>{ const v = innScore(g,k); if(!v) return null; const ov = innOvers(g,k); const lab = k[0]==='q' ? 'QLD' : o;
     return {cells:[`<b>${esc(lab)}</b>${isLtd(g)?'':` <span class="rv-mut">${k[1]==='1'?'1st':'2nd'} innings</span>`}`, esc(v), ov?esc(ov)+' ov':'']}; }).filter(Boolean);
   const cards = [];
-  if(scoreRows.length) cards.push(rvCardBox('Scores', '', rvMiniTable(['','Score','Overs'], scoreRows), 'wide'));
+  const anyOv = scoreRows.some(r=>r.cells[2]);
+  if(scoreRows.length) cards.push(rvCardBox('Scores', '', rvMiniTable(anyOv ? ['','Score','Overs'] : ['','Score'], scoreRows.map(r=>({cells: anyOv ? r.cells : r.cells.slice(0,2)}))), 'wide'));
   const bk = rvTeamKpi(g,'bat'), wk = rvTeamKpi(g,'bowl');
   const sq = squadRows(g), opp = oppFigures(g);
   const topBat = sq.bats.slice().sort((a,b)=>parseInt(b[1])-parseInt(a[1])).slice(0, full ? 99 : 4);
@@ -5515,10 +5516,11 @@ function teamSummaryPage(g, full){
   const oppBowl = opp.bowls.slice(0, full ? 99 : 3).map(b=>[rvNice(b.name), `${b.o}-${b.m}-${b.r}-${b.w}`, '']);
   const parts = (g.partnerships||[]).filter(x=>has(x.runs)).sort((a,b)=>num(b.runs)-num(a.runs)).slice(0,4).map(x=>[`${x.runs} runs`, x.wicket?`${x.wicket} wicket`:'', x.batters||'']);
   const ft = fieldingTotals([g]), fld = fieldingHasData(ft) && (ft.taken + ft.dropped + ft.ro + ft.dh + ft.bs) > 0;
-  const body = `<div class="rv-pad rv-grid one">${cards.join('')}${bk}${wk}</div>${rvTeamPhases(g)}
+  const kpiSide = isLtd(g) && fmtOf(g)!=='od' && bk && wk;   // a short two-column table each: side by side
+  const body = `<div class="rv-pad rv-grid one">${cards.join('')}${kpiSide ? '' : bk + wk}</div>${kpiSide ? rvTwo(g, [bk.replace(' wide"','"'), wk.replace(' wide"','"')]) : ''}${rvTeamPhases(g)}
     ${rvTwo(g, [rvCardBox('QLD batters', full ? 'all innings' : 'top scores', rvList(topBat, 'No batting figures yet')), rvCardBox('QLD bowlers', full ? 'all innings' : 'best figures', rvList(topBowl, 'No bowling figures yet'))])}
     ${(oppBat.length||oppBowl.length) ? rvTwo(g, [rvCardBox(`${o} batters`, full ? 'all innings' : 'top scores', rvList(oppBat)), rvCardBox(`${o} bowlers`, full ? 'all innings' : 'best figures', rvList(oppBowl))]) : ''}
-    ${(parts.length || fld) ? rvTwo(g, [rvCardBox('Partnerships', 'biggest', rvList(parts, 'None recorded')), rvCardBox('Fielding', '', fld ? `<div class="rv-note" style="font-size:12px;color:#1B1F1C;">${esc(fieldingText(ft))}</div>` : '<div class="rv-note">Nothing recorded yet</div>')]) : ''}`;
+    ${(parts.length || fld) ? rvTwo(g, [parts.length ? rvCardBox('Partnerships', 'biggest', rvList(parts, 'None recorded')) : '', fld ? rvCardBox('Fielding', '', `<div class="rv-note" style="font-size:12px;color:#1B1F1C;">${esc(fieldingText(ft))}</div>`) : ''].filter(Boolean)) : ''}`;
   const big = esc(g.result || [sc.q, sc.o].filter(Boolean).join(' v ') || '');
   const bigSub = g.result && (sc.q||sc.o) ? `QLD ${sc.q||'–'} · ${o} ${sc.o||'–'}` : '';
   return rvShell(g, 'team', `${prog} v ${o}`, '', big, bigSub, body, `${gameTitle(g)} · ${full?'In-depth':'Summary'}`);
