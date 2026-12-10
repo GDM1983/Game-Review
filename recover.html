@@ -157,6 +157,11 @@ $('goCloud').onclick = async () => {
     <tr><td>Index (season list)</td><td>${index && index.rec ? (index.rec.seasons || []).length + ' seasons' : 'missing'}</td><td>${index ? esc(when(index.updated)) : ''}</td></tr></table></div></details>`;
   $('dlAll').onclick = () => save(`match-review-cloud-everything-${stamp()}.json`, {note: 'Read-only export of the matchReview collection', exported: new Date().toISOString(), docs: docs});
   renderFix({seasons, games, orphans, linked});
+  out.insertAdjacentHTML('beforeend', '<div class="row"><button id="dlPub">Download the public share copies (may hold older WA text)</button></div><div id="pubMsg" class="msg"></div>');
+  $('dlPub').onclick = async () => {
+    try { const r = await fb.getDocs(fb.collection(fb.db, 'matchReviewPublic')); save(`match-review-public-copies-${stamp()}.json`, {exported: new Date().toISOString(), docs: r.docs.map(d => ({id: d.id, ...d.data()}))}); $('pubMsg').className = 'msg ok'; $('pubMsg').textContent = r.docs.length + ' public copies downloaded.'; }
+    catch (e) { $('pubMsg').className = 'msg bad'; $('pubMsg').textContent = 'Could not read them (' + (e.code || e.message) + ').'; }
+  };
 };
 
 /* ---------- 3. put missing games back on a season list (the only write on this page) ---------- */
