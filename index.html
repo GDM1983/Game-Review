@@ -1093,6 +1093,9 @@ function partnershipBuckets(games){
   games.forEach(g=>g.partnerships.forEach(p=>{ const n=num(p.runs); if(n>=150) r.oneFifty++; else if(n>=100) r.hundred++; else if(n>=50) r.fifty++; }));
   return r;
 }
+/* Bowling milestones count per innings in multi-day games and per game in 50-over and T20 */
+function bowlMsScope(g){ return isLtd(g) ? 'per game' : 'per innings'; }
+const BOWL_MS_SEASON_NOTE = 'Counted per innings in multi-day games, and per game in 50-over and T20 games.';
 function milestoneCounts(games, kind, types){
   const list = kind==='bat' ? 'batMilestones' : 'bowlMilestones';
   const m = new Map(types.map(t=>[t,0]));
@@ -1196,7 +1199,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v62';
+const APP_BUILD = 'v63';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2581,7 +2584,7 @@ function milestonePanel(g, kind){
   const list = kind==='bat' ? 'batMilestones' : 'bowlMilestones';
   const rows = g[list], ltd = isLtd(g);
   return `<div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE(kind+'.milestones')}</div></div>
+    <div class="panel-head"><div class="panel-title">${LE(kind+'.milestones')}${kind==='bowl'?` <span class="muted" style="font-size:13px;font-weight:500;">· ${bowlMsScope(g)}</span>`:''}</div></div>
     ${rows.length ? `<div class="grid-row ms-row head-row${ltd?' ltd':''}"><div class="row-head">Player</div><div class="row-head">Milestone</div><div class="row-head">${kind==='bat'?'Score':'Figures'}</div>${ltd?'':'<div class="row-head">Innings</div>'}<div></div></div>` : ''}
     ${rows.map(m=>`<div class="grid-row ms-row${ltd?' ltd':''}">
       <input type="text" list="dl-players" placeholder="Player" value="${esc(m.player)}" oninput="setItem('${list}','${m.id}','player',this.value)">
@@ -2604,7 +2607,8 @@ function msSummaryInner(kind){
   const g = G(), s = S(), types = kind==='bat' ? s.batMilestoneTypes : s.bowlMilestoneTypes;
   if(!types.length) return '';
   const m = milestoneCounts([g], kind, types), t = milestoneCounts(s.games, kind, types);
-  return `<div class="stat-strip">${m.map((x,i)=>`<div class="stat-box"><div class="v">${x.count} <small>/ ${t[i].count}</small></div><div class="l">${esc(x.type)}, match / season</div></div>`).join('')}</div>`;
+  const sc = kind==='bowl' ? ` (${bowlMsScope(g)})` : '';
+  return `<div class="stat-strip">${m.map((x,i)=>`<div class="stat-box"><div class="v">${x.count} <small>/ ${t[i].count}</small></div><div class="l">${esc(x.type)}${sc}, match / season</div></div>`).join('')}</div>`;
 }
 
 
@@ -5413,6 +5417,7 @@ function trendsTab(s){
     </div>
     <div class="panel">
       <div class="panel-head"><div class="panel-title">${LE('bowl.milestones')}</div></div>
+      <div class="muted" style="font-size:12.5px;margin:-4px 0 10px;">${BOWL_MS_SEASON_NOTE}</div>
       <div class="stat-strip">${bowlMs.map(m=>box(m.count,m.type)).join('')||'<div class="muted">No milestone options.</div>'}</div>
     </div>
   </div>`;
@@ -5600,7 +5605,7 @@ function matchReportBlocks(g, s, mode){
   b.push({t:'kv', rows:mrows});
   const bowls = g.bowlers.filter(x=>(x.name||'').trim());
   if(bowls.length){ b.push({t:'sub', text:L('bowl.players')}); bowls.forEach(x=>playerBrief(b, x, bowlMeta(g,x))); }
-  if(g.bowlMilestones.length) b.push({t:'sub', text:L('bowl.milestones')}, msTableBlock(g.bowlMilestones, isLtd(g)));
+  if(g.bowlMilestones.length) b.push({t:'sub', text:`${L('bowl.milestones')} (${bowlMsScope(g)})`}, msTableBlock(g.bowlMilestones, isLtd(g)));
 
   b.push(...fieldingBlocks(g, true));
 
@@ -5695,7 +5700,7 @@ function seasonReportBlocks(s){
     const tb = bowlingTeamSeason(s);
     b.push({t:'small', text:`${L('bowl.summary')}: ${tb.wkts} wickets${tb.metrics.filter(m=>m.total).map(m=>`, ${m.total} ${m.label.toLowerCase()}`).join('')}`});
     const ms = milestoneCounts(s.games,'bowl',s.bowlMilestoneTypes).filter(m=>m.count);
-    if(ms.length) b.push({t:'small', text:`${L('bowl.milestones')}: ${ms.map(m=>`${m.count} × ${m.type}`).join(', ')}`});
+    if(ms.length) b.push({t:'small', text:`${L('bowl.milestones')} (per innings in multi-day, per game in 50-over and T20): ${ms.map(m=>`${m.count} × ${m.type}`).join(', ')}`});
     bowl.filter(p=>((s.playerNotes[p.key]||{}).bowl||'').trim()).forEach(p=>b.push({t:'h3', text:p.name, meta:`${p.wkts} wickets at ${f2(p.avg)}`}, {t:'p', text:s.playerNotes[p.key].bowl}));
   } else b.push({t:'p', text:''});
   const ft = fieldingTotals(s.games);
@@ -5841,7 +5846,7 @@ function detailSections(g, s){
   const wb = [];
   const bowls = g.bowlers.filter(x=>(x.name||'').trim());
   bowls.forEach(x=>{ wb.push({t:'h3', text:x.name, meta:bowlMeta(g,x)}, {t:'p', text:cleanReview(x.review)}); (x.files||[]).forEach(f=>wb.push({t:'linkline', text:f.label, href:f.url})); });
-  if(g.bowlMilestones.length) wb.push({t:'sub', text:L('bowl.milestones')}, msTableBlock(g.bowlMilestones, isLtd(g)));
+  if(g.bowlMilestones.length) wb.push({t:'sub', text:`${L('bowl.milestones')} (${bowlMsScope(g)})`}, msTableBlock(g.bowlMilestones, isLtd(g)));
   secs.push({id:'bowling', title:'Bowling reviews', count:bowls.length?plural(bowls.length,'bowler'):'', blocks:wb});
   // Fielding
   const fb = fieldingBlocks(g, false);
