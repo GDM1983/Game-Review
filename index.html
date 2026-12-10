@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v70';
+const APP_BUILD = 'v71';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -5645,9 +5645,8 @@ function playerBrief(b, x, meta){
   if(line) b.push({t:'p', text:line});
   files.filter(f=>f!==main).forEach(f=>b.push({t:'linkline', text:f.label, href:f.url}));
 }
-function ourOnly(g){ return Object.assign({}, g, {batters:g.batters.filter(p=>!isOppName(g,p.name)), bowlers:g.bowlers.filter(p=>!isOppName(g,p.name))}); }   // the export is about our players only
+function ourOnly(g){ return Object.assign({}, g, {batters:g.batters.filter(p=>!isOppName(g,p.name)), bowlers:g.bowlers.filter(p=>!isOppName(g,p.name))}); }   // for the list of player reviews only: the match report keeps the opposition's details
 function matchReportBlocks(g, s, mode){
-  g = ourOnly(g);
   mode = mode || exportMode;
   if(mode==='summary' || mode==='brief') return briefBlocks(g, s);
   const b = [];
@@ -5731,7 +5730,7 @@ function briefBlocks(g, s){
   const addFiles = (x, kind)=>{ const n=(x.name||'').trim(); if(!n || !(x.files||[]).length) return;
     const k=pkey(n); if(!people.has(k)) people.set(k, {name:n, files:[]});
     const p=people.get(k); x.files.forEach((f,i)=>{ if(!p.files.some(y=>y.url===f.url)) p.files.push({kind: x.files.length>1?`${kind} ${i+1}`:kind, url:f.url}); }); };
-  g.batters.forEach(x=>addFiles(x,'Batting')); g.bowlers.forEach(x=>addFiles(x,'Bowling'));
+  ourOnly(g).batters.forEach(x=>addFiles(x,'Batting')); ourOnly(g).bowlers.forEach(x=>addFiles(x,'Bowling'));   // only our players get a player review
   if(people.size) b.push({t:'h', text:'Player reviews'}, {t:'reviews', items:[...people.values()]});
   return b;
 }
