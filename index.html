@@ -669,7 +669,7 @@ function blankBlockSet(f){ return {bat:FORMATS[f].blocks.map(blankBlock), bowl:F
 const STANDARDS = [['attitude','Attitude'],['effort','Effort'],['preparation','Preparation'],['recovery','Recovery']];
 function blankStandards(){ const o={comm:'', notes:''}; STANDARDS.forEach(([k])=>o[k]=0); return o; }
 const CATCH_GRADES = [['g1','Grade 1'],['g2','Grade 2'],['g3','Grade 3']];
-function blankFielding(){ return {g1t:'', g1d:'', g2t:'', g2d:'', g3t:'', g3d:'', ro:'', dh:'', bs:'', notes:''}; }
+function blankFielding(){ return {ct:'', cd:'', g1t:'', g1d:'', g2t:'', g2d:'', g3t:'', g3d:'', ro:'', dh:'', bs:'', notes:''}; }   // g1–g3 are older graded counts, still added into the totals
 function newGame(round, format){
   return {id:uid(), round:String(round||''), format:format||'multi', opponent:'', venue:'', date:'', result:'', scorecardUrl:'', sessions:blankSessions(), sessionResults:{}, dec:{},
     battedFirst:'', blockSets:{od:blankBlockSet('od')}, t20:{bat:blankT20Side(), bowl:blankT20Side()}, standards:blankStandards(), fielding:blankFielding(), pfield:{}, sessBreaks:{}, firstBat:'',
@@ -731,6 +731,8 @@ function normGame(g){
   Object.keys(b).forEach(k=>{ if(g[k]===undefined) g[k]=b[k]; });
   g.scores = Object.assign(b.scores, g.scores||{});
   if(!FORMATS[g.format]) g.format = 'multi';
+  { const f = g.fielding = Object.assign(blankFielding(), g.fielding||{});      // older graded catch counts are folded into one Taken / Dropped pair
+    ['g1','g2','g3'].forEach(k=>{ if(has(f[k+'t'])||has(f[k+'d'])){ f.ct = String(num(f.ct)+num(f[k+'t'])); f.cd = String(num(f.cd)+num(f[k+'d'])); f[k+'t'] = ''; f[k+'d'] = ''; } }); }
   g.blockSets = g.blockSets || {};
   if(g.blocks && !g.blockSets.od) g.blockSets.od = g.blocks;      // one-day trial files stored blocks here
   delete g.blocks;
@@ -1194,7 +1196,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v60';
+const APP_BUILD = 'v61';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2637,8 +2639,32 @@ function teamSums(games, kind, inn){
   }));
   return a;
 }
+/* One-day: the team's KPIs by phase (overs 1–10, 11–40, 41–50) and overall, from the 10-over blocks. */
+const OD_KPI_PHASES = [['Overs 1–10',[0]],['Overs 11–40',[1,2,3]],['Overs 41–50',[4]]];
+function phaseKpiCols(g, kind){
+  const side = kind==='bat' ? 'bat' : 'bowl', bl = (g.blockSets && g.blockSets.od && g.blockSets.od[side]) || [];
+  const one = idx=>{
+    const t = sumBlocks(idx.map(i=>bl[i]), 60); if(!t.n) return null;
+    const bnds = t.fours + t.sixes;
+    const rot = t.db>0 ? Math.max(0, Math.round((t.db - t.dots - bnds)/t.db*100)) + '%' : '–';      // balls that scored 1–3 runs, as a share of balls
+    return [ kind==='bat' ? srOf(t) : erOf(t), dotPct(t), bndPct(t), bnds ? f1(t.b/bnds) : (t.b ? 'None' : '–'),
+             String(t.r), String(t.w), rot, t.w ? f1(t.b/t.w) : '–' ];
+  };
+  const cols = OD_KPI_PHASES.map(([l,idx])=>({l, v:one(idx)}));
+  cols.push({l:'Overall', v:one([0,1,2,3,4])});
+  return cols;
+}
+function phaseKpiTable(g, kind){
+  const cols = phaseKpiCols(g, kind); if(!cols.some(c=>c.v)) return '';
+  const rows = [kind==='bat'?'S/R':'E/R','Dot %','4s/6s %','Balls per boundary', kind==='bat'?'Runs scored':'Runs conceded', kind==='bat'?'Wickets lost':'Wickets taken', 'Scoring balls, 1s–3s %', kind==='bat'?'Balls per wicket lost':'Balls per wicket (strike rate)'];
+  const bl = (g.blockSets && g.blockSets.od && g.blockSets.od[kind==='bat'?'bat':'bowl']) || [];
+  const lost40 = [0,1,2,3].filter(i=>bl[i] && blockHas(bl[i]));
+  const inHand = kind==='bat' && lost40.length===4 ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">Wickets in hand after over 40: <b>${10 - [0,1,2,3].reduce((m,i)=>m+num(bl[i].wkts),0)}</b></div>` : '';
+  return `<div class="table-wrap"><table class="stat-table phase-kpi"><thead><tr><th></th>${cols.map(c=>`<th>${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map((r,i)=>`<tr${i===4?' style="border-top:2px solid var(--line, #e6dfd6)"':''}><td class="name">${r}</td>${cols.map(c=>`<td${c.l==='Overall'?' style="font-weight:700"':''}>${c.v?c.v[i]:'–'}</td>`).join('')}</tr>`).join('')}</tbody></table></div>${inHand}`;
+}
 function teamKpiInner(kind){
   const g = G(), multi = !isLtd(g);
+  if(fmtOf(g)==='od'){ const t = phaseKpiTable(g, kind); if(t) return t; }
   const rows = multi ? [['Match',0],['1st innings',1],['2nd innings',2]] : [['',0]];
   return rows.map(([l,inn])=>{ const a = teamSums([g], kind, inn); if(inn && !a.srBalls && !a.dotBalls && !a.bnds) return '';
     return `${l?`<div class="kt-cap">${l}</div>`:''}<div class="kt-row team">${kpiTiles(kpiVals(kind, a))}</div>`; }).join('');
@@ -2647,6 +2673,8 @@ function teamKpiPanel(kind){
   return `<div class="kpi-head">Team ${kind==='bat'?'batting':'bowling'} KPIs</div><div data-live="teamKpi" data-arg="${kind}">${teamKpiInner(kind)}</div>`;
 }
 function teamKpiText(g, kind){
+  if(fmtOf(g)==='od'){ const cols = phaseKpiCols(g, kind).filter(c=>c.v), lab = kind==='bat'?'S/R':'E/R';
+    if(cols.length) return cols.map(c=>`${c.l}: ${lab} ${c.v[0]}, Dot ${c.v[1]}, 4s/6s ${c.v[2]}, BPB ${c.v[3]}`).join(' · '); }
   const v = kpiVals(kind, teamSums([g], kind, 0)).filter(([,x])=>x!=='–');
   return v.map(([l,x])=>`${l} ${x}`).join(', ');
 }
@@ -5097,10 +5125,9 @@ function tabBowling(g){
 
 /* ---- Tab 4: Fielding ---- */
 function fieldingTotals(games){
-  const t = {taken:0, dropped:0, ro:0, dh:0, bs:0, n:0, grades:{}};
-  CATCH_GRADES.forEach(([k])=>t.grades[k]={taken:0, dropped:0});
+  const t = {taken:0, dropped:0, ro:0, dh:0, bs:0, n:0};
   games.forEach(g=>{ const f = g.fielding||{}; let any = false;
-    CATCH_GRADES.forEach(([k])=>{ if(has(f[k+'t'])||has(f[k+'d'])) any = true; t.grades[k].taken += num(f[k+'t']); t.grades[k].dropped += num(f[k+'d']); t.taken += num(f[k+'t']); t.dropped += num(f[k+'d']); });
+    [['ct','cd'],...CATCH_GRADES.map(([k])=>[k+'t',k+'d'])].forEach(([a,b])=>{ if(has(f[a])||has(f[b])) any = true; t.taken += num(f[a]); t.dropped += num(f[b]); });
     ['ro','dh','bs'].forEach(k=>{ if(has(f[k])) any = true; t[k] += num(f[k]); });
     if(any) t.n++; });
   return t;
@@ -5144,7 +5171,7 @@ function fldScHtml(games, title){
 }
 function fieldingRowsInner(){
   const t = fieldingTotals([G()]);
-  return `<div class="fl ft">Total</div><div class="fc ft">${t.taken}</div><div class="fc ft">${t.dropped}</div><div class="fc ft">${catchPct(t.taken, t.dropped)}</div>`;
+  return catchPct(t.taken, t.dropped);
 }
 function setFld(k, v){ const g=G(); g.fielding[k]=v; touchGame(g); live(); }
 function tabFielding(g){
@@ -5155,8 +5182,7 @@ function tabFielding(g){
     <div class="panel-head"><div class="panel-title">Catching (your own count, optional)</div></div>
     <div class="fld-grid">
       <div></div><div class="fh">Taken</div><div class="fh">Dropped</div><div class="fh">Catch %</div>
-      ${CATCH_GRADES.map(([k,l])=>`<div class="fl">${l}</div>${inp(k+'t', l+' taken')}${inp(k+'d', l+' dropped')}<div class="fc" data-live="catchPct" data-arg="${k}">${catchPctFor(k)}</div>`).join('')}
-      <span style="display:contents" data-live="fldTotal">${fieldingRowsInner()}</span>
+      <div class="fl">Catches</div>${inp('ct','Catches taken')}${inp('cd','Catches dropped')}<div class="fc" data-live="fldTotal">${fieldingRowsInner()}</div>
     </div>
   </div>
   <div class="panel">
@@ -5178,9 +5204,7 @@ function fieldingText(t){
   return [`Catches ${t.taken}/${t.taken+t.dropped} (${catchPct(t.taken,t.dropped)})`, t.ro?plural(t.ro,'run out'):'', t.dh?plural(t.dh,'direct hit'):'', t.bs?plural(t.bs,'boundary save'):''].filter(Boolean).join(', ');
 }
 function fieldingTable(t){
-  const rows = CATCH_GRADES.map(([k,l])=>[l, t.grades[k].taken, t.grades[k].dropped, catchPct(t.grades[k].taken, t.grades[k].dropped)]);
-  rows.push(['Total', t.taken, t.dropped, catchPct(t.taken, t.dropped)]);
-  return {t:'table', head:['Catches','Taken','Dropped','Catch %'], rows, totals:1};
+  return {t:'table', head:['Catches','Taken','Dropped','Catch %'], rows:[['All catches', t.taken, t.dropped, catchPct(t.taken, t.dropped)]]};
 }
 function anFieldingHtml(g){
   const an = g.analyst; if(!an) return '';
@@ -5361,7 +5385,7 @@ function trendsTab(s){
   ${fldScHtml(s.games, 'Fielding from the scorecards, season')}
   ${(()=>{ const ft = fieldingTotals(s.games); if(!fieldingHasData(ft)) return '';
     return `<div class="panel"><div class="panel-head"><div class="panel-title">${LE('tab.fielding')}</div></div>
-      <div class="stat-strip">${box(catchPct(ft.taken, ft.dropped), `Catches taken (${ft.taken} of ${ft.taken+ft.dropped})`)}${CATCH_GRADES.map(([k,l])=>box(catchPct(ft.grades[k].taken, ft.grades[k].dropped), `${l} (${ft.grades[k].taken} of ${ft.grades[k].taken+ft.grades[k].dropped})`)).join('')}${box(ft.ro,'Run outs')}${box(ft.dh,'Direct hits')}${box(ft.bs,'Boundary saves')}</div></div>`; })()}
+      <div class="stat-strip">${box(catchPct(ft.taken, ft.dropped), `Catches taken (${ft.taken} of ${ft.taken+ft.dropped})`)}${box(ft.ro,'Run outs')}${box(ft.dh,'Direct hits')}${box(ft.bs,'Boundary saves')}</div></div>`; })()}
   <div class="two-col">
     <div class="panel">
       <div class="panel-head"><div class="panel-title">${LE('bat.partnerships')}</div></div>
