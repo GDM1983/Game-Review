@@ -1188,6 +1188,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
+const APP_BUILD = 'v57';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1197,7 +1198,7 @@ function setSync(st){
 function syncInner(){
   const err = syncState==='error' && lastSyncError
     ? `<span style="display:block;margin-top:3px;color:var(--red);font-size:11.5px;max-width:640px;">${esc(lastSyncError)}</span>` : '';
-  return `<span class="save-dot ${syncState==='cloud'?'':(syncState==='signin'?'local':syncState)}"></span><span>${SYNC_TEXT[syncState]}${syncState==='signin'?` <button class="link-btn" onclick="signInNow()">Sign in</button>`:''}${syncState==='error'?` <button class="link-btn" onclick="retrySync()">Try again</button>`:''}${err}</span>`;
+  return `<span class="save-dot ${syncState==='cloud'?'':(syncState==='signin'?'local':syncState)}"></span><span>${SYNC_TEXT[syncState]} <span style="opacity:.55;font-size:11px">· ${APP_BUILD}</span>${syncState==='signin'?` <button class="link-btn" onclick="signInNow()">Sign in</button>`:''}${syncState==='error'?` <button class="link-btn" onclick="retrySync()">Try again</button>`:''}${err}</span>`;
 }
 function retrySync(){ markAllDirty(); }
 let toastTimer=null;
