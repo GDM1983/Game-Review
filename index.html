@@ -3971,6 +3971,122 @@ function anCompact(A){
       brill:anyList('Tactical brilliance'), errors:anyList('Tactical errors'), collapses:[...L(`${qld}|Collapse patterns`), ...L(`${opp}|Collapse patterns`)]}};
 }
 
+
+/* ============================= PLAYSTATS MATCH REPORT (PDF or pasted text) =============================
+   Reads the four innings of a PlayStats "Match report" into the same shape the scorecard reader uses, then fills
+   each innings with the scorecard filler. Only what the report holds is used: scores, batting, bowling, wickets. */
+function psIsReport(t){ return /FALL OF WICKETS/.test(t) && /TOP STANDS/.test(t) && /\d(?:st|nd) innings\s+[—-]/.test(t); }
+function psName(n){ return (n||'').replace(/\s+/g,' ').trim().replace(/(^|\s)([a-z])(?=\s+[A-Z])/g, (m,a,b)=>a+b.toUpperCase()); }
+function psHow(h){
+  h = (h||'').replace(/\s+/g,' ').trim(); let m;
+  if(/^not out$/i.test(h)) return 'not out';
+  if((m = h.match(/^run out \((.+)\)$/i))) return `run out (${psName(m[1])})`;
+  if((m = h.match(/^c & b (.+)$/i))) return `c&b: ${psName(m[1])}`;
+  if((m = h.match(/^c (.+?) b (.+)$/))) return `c: ${psName(m[1])} b: ${psName(m[2])}`;
+  if((m = h.match(/^st (.+?) b (.+)$/))) return `st: ${psName(m[1])} b: ${psName(m[2])}`;
+  if((m = h.match(/^lbw b (.+)$/))) return `lbw: ${psName(m[1])}`;
+  if((m = h.match(/^b (.+)$/))) return `b: ${psName(m[1])}`;
+  return h;
+}
+function psCode(team){ if(/^queensland/i.test(team)) return 'QLD'; const w = team.trim().split(/\s+/); return w.length>1 ? w.map(x=>x[0]).join('').toUpperCase().slice(0,4) : team.slice(0,3).toUpperCase(); }
+function psParse(text){
+  const ls = (text||'').split(/\r?\n/).map(l=>l.replace(/\u00a0/g,' ').replace(/\(\s+/g,'(').replace(/\s+\)/g,')').replace(/(\d)\s+\*/g,'$1*').replace(/(\d)\s+(st|nd|rd|th)\b/g,'$1$2').replace(/\s+/g,' ').trim()).filter(Boolean);
+  const out = {teams:[], result:'', inns:[]};
+  const vs = ls.find(l=>/^.+\s+vs\s+.+/.test(l) && /·/.test(l)); if(vs){ const m = vs.match(/^(.+?)\s+vs\s+(.+?)\s+·/); if(m) out.teams = [m[1].trim(), m[2].trim()]; }
+  out.result = ls.find(l=>/ won by | drawn|^drawn|\btied\b|abandon/i.test(l) && l.length<80) || '';
+  const head = /^(.+?)\s+(1st|2nd)\s+innings\s+[—-]\s+(?:(\d+)\/)?(\d+)(\s+dec)?\s+\(([\d.]+)\s+ov\)\s*$/;
+  const idx = []; ls.forEach((l,i)=>{ const m = l.match(head); if(m) idx.push({i, team:m[1].trim(), inn:m[2]==='1st'?1:2, w:m[3]!==undefined?+m[3]:null, runs:+m[4], dec:!!m[5], ov:m[6]}); });
+  idx.forEach((h,k)=>{
+    const blk = ls.slice(h.i+1, k+1<idx.length ? idx[k+1].i : ls.length);
+    const sec = (a,b)=>{ const x = blk.findIndex(l=>l===a); if(x<0) return []; let y = blk.findIndex((l,j)=>j>x && b.includes(l)); return blk.slice(x+1, y<0 ? blk.length : y); };
+    const bat = [], bowl = [];
+    let buf = '';
+    sec('BATTING',['BOWLING','TOP STANDS']).forEach(l=>{
+      if(/^BATTER\s+R\s+B/.test(l) || /^Extras\b/.test(l)) return;
+      if(!buf && bat.length && /^[A-Z][A-Za-z'’-]+$/.test(l) && /\b[bB]:? [A-Z]\.?$/.test(bat[bat.length-1].how.replace(/^(.*)$/,'$1')) ){ const q = bat[bat.length-1]; q.how = q.how + ' ' + l; return; }
+      buf = (buf+' '+l).trim();
+      const m = buf.match(/^(.+?)\s+(\d+)\s*\*?\s+(\d+)\s+(\d+)\s+(\d+)\s+[\d.]+$/);
+      if(!m) return; buf = '';
+      const body = m[1], c = body.search(/\s(?=(?:not out|run out|c & b|c [A-Z]|st [A-Z]|lbw b|b [A-Z]))/);
+      const name = c>0 ? body.slice(0,c) : body, how = c>0 ? body.slice(c+1) : '';
+      bat.push({name:psName(name), how:psHow(how), r:+m[2], b:+m[3], f:+m[4], s:+m[5], no:/not out/i.test(how)});
+    });
+    sec('BOWLING',['TOP STANDS','FALL OF WICKETS']).forEach(l=>{
+      const m = l.match(/^(.+?)\s+([\d.]+)\s+(\d+)\s+(\d+)\s+(\d+)\s+[\d.]+\s+(\d+|–|-)\s+(\d+|–|-)$/); if(!m) return;
+      const n = x=>/^\d+$/.test(x) ? +x : 0;
+      bowl.push({name:psName(m[1]), o:m[2], m:+m[3], r:+m[4], w:+m[5], wd:n(m[6]), nb:n(m[7])});
+    });
+    const all = blk.join(' '), ex = all.match(/Extras\s+(\d+)/), fowAt = all.indexOf('FALL OF WICKETS');
+    const fow = fowAt<0 ? [] : [...all.slice(fowAt).matchAll(/(\d+)\/(\d+)\s+\(([^()]+?)\s+[\d.]+\)/g)].map(x=>({w:+x[2], score:+x[1], name:psName(x[3]), how:''}));
+    const field = {}; bat.forEach(b=>{ let m;
+      if((m = b.how.match(/^c: (.+?) b:/))) (field[m[1]] = field[m[1]]||{c:0,ro:0,st:0}).c++;
+      else if((m = b.how.match(/^c&b: (.+)$/))) (field[m[1]] = field[m[1]]||{c:0,ro:0,st:0}).c++;
+      else if((m = b.how.match(/^st: (.+?) b:/))) (field[m[1]] = field[m[1]]||{c:0,ro:0,st:0}).st++;
+      else if((m = b.how.match(/^run out \((.+)\)$/))) m[1].split('/').forEach(f=>{ f = f.trim(); (field[f] = field[f]||{c:0,ro:0,st:0}).ro++; }); });
+    const wkts = h.w!==null ? h.w : (fow.length ? Math.max(...fow.map(x=>x.w)) : bat.filter(b=>!b.no).length);
+    out.inns.push({team:h.team, inn:h.inn, code:psCode(h.team), runs:h.runs, wkts, dec:h.dec, overs:h.ov, bat, bowl, fow,
+      extras:{total: ex ? +ex[1] : 0, wd:0, nb:0, lb:0, b:0, p:0}, field:Object.entries(field).map(([name,v])=>({name, c:v.c, ro:v.ro, st:v.st}))});
+  });
+  out.inns.forEach(x=>{ x.tabs = out.inns.map(y=>({inn:y.inn, code:y.code, runs:y.runs, decW:y.dec?y.wkts:null})); x.pickIdx = out.inns.indexOf(x); });
+  return out;
+}
+let psState = null;
+function psRead(text){
+  const R = psParse(text); const el = document.getElementById('ps-preview');
+  psState = R;
+  if(!R.inns.length){ if(el) el.innerHTML = '<div class="bbb-warn">No innings found in that report.</div>'; return false; }
+  if(el) el.innerHTML = `<div class="bbb-sum"><b>${esc(R.teams.join(' v '))}</b>${R.result?' · '+esc(R.result):''}</div>
+    <div class="table-wrap"><table class="stat-table bbb-table"><thead><tr><th>Innings</th><th>Score</th><th>Batters</th><th>Bowlers</th><th>Wickets</th></tr></thead><tbody>
+    ${R.inns.map(x=>`<tr><td>${x.inn===1?'1st':'2nd'} ${esc(x.team)}</td><td>${x.wkts}/${x.runs}${x.dec?' dec':''} (${esc(x.overs)} ov)</td><td>${x.bat.length}</td><td>${x.bowl.length}</td><td>${x.fow.length}</td></tr>`).join('')}</tbody></table></div>
+    <div class="btn-row" style="margin-top:14px;"><button class="primary-btn" onclick="psApply()">Fill match</button></div>`;
+  return true;
+}
+function openPlayStats(text){
+  document.getElementById('modal-root').innerHTML = `
+  <div class="modal-back" onclick="if(event.target===this)closeModal()">
+    <div class="modal bbb-modal" role="dialog" aria-modal="true" aria-label="Fill from the PlayStats match report">
+      <div class="modal-head"><div class="modal-title">Fill from the match report</div><button class="icon-btn" onclick="closeModal()" aria-label="Close">×</button></div>
+      <div class="modal-body"><div id="ps-preview"></div></div>
+    </div>
+  </div>`;
+  psRead(text);
+}
+function psApply(){
+  const R = psState; if(!R || !R.inns.length) return; const g = G();
+  const saveToast = window.toast; let n = 0;
+  R.inns.forEach(x=>{
+    const t = x.tabs[x.pickIdx];
+    scf = {text:'', pick:t, r:{tabs:x.tabs, bat:x.bat, bowl:x.bowl, field:x.field, fow:x.fow, extras:x.extras, total:x.runs, overs:x.overs, wkts:x.wkts,
+      teams:R.teams, result:R.result, tab:t}};
+    scApply(); n++;
+  });
+  toast(`Filled ${n} innings from the match report`);
+}
+/* One page of PDF text items to lines. A row holding two tables side by side (batting left, bowling right) is split in
+   two: the right-hand parts wait in a queue and come out after the left-hand table, so each table reads in one piece. */
+function psPageLines(items, pageW){
+  items = items.filter(it=>it.str && it.str.trim()).map(it=>({s:it.str.trim(), x:it.transform[4], y:it.transform[5], h:Math.abs(it.transform[3])||8, w:it.width||0}));
+  items.sort((a,b)=>b.y-a.y || a.x-b.x);
+  const rows = []; items.forEach(it=>{ const r = rows.find(r=>Math.abs(r.y-it.y) <= Math.max(2, it.h*0.35)); if(r) r.items.push(it); else rows.push({y:it.y, items:[it]}); });
+  rows.sort((a,b)=>b.y-a.y);
+  const out = []; let L = [], R = [];
+  const end = ()=>{ L.forEach(l=>out.push(l)); R.forEach(l=>out.push(l)); L = []; R = []; };
+  rows.forEach(r=>{
+    r.items.sort((a,b)=>a.x-b.x);
+    let cut = -1; for(let k = 1; k < r.items.length; k++){ const it = r.items[k], prev = r.items[k-1]; if(it.x >= pageW*0.5 && it.x - (prev.x + prev.w) > 14){ cut = k; break; } }
+    const left = (cut<0 ? r.items : r.items.slice(0,cut)).map(i=>i.s).join(' '), right = cut<0 ? '' : r.items.slice(cut).map(i=>i.s).join(' ');
+    const inBand = L.length || R.length;
+    if(r.items[0].x >= pageW*0.5){ R.push(r.items.map(i=>i.s).join(' ')); return; }   // a row that only has the right-hand table
+    if(cut>=0 || (inBand && !/^(Extras\b|FALL OF WICKETS|WICKETS BY BOWLER|BATTER\b)/.test(left) && !/\binnings\s+[—-]\s/.test(left) && !/^(Every match|PlayStats)/.test(left))){ L.push(left); if(right) R.push(right); }
+    else { end(); out.push(left); }
+  });
+  end(); return out;
+}
+async function psPdfText(file){
+  const lib = await loadPdfJs(), pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise, out = [];
+  for(let pn = 1; pn <= pdf.numPages; pn++){ const pg = await pdf.getPage(pn), tc = await pg.getTextContent(); psPageLines(tc.items, pg.view[2]).forEach(l=>out.push(l)); }
+  return out.join('\n');
+}
 /* ============================= ADD MATCH DATA: one door for everything =============================
    Paste text or drop a file. It works out what it is (scorecard, ball by ball, analyst report) and hands it to the
    matching reader, which shows its own preview before anything is saved. Each source only fills what it holds. */
@@ -3998,6 +4114,7 @@ function adKind(text){
 }
 function adText(text){
   if(!text.trim()){ adMsg(''); return; }
+  if(psIsReport(text)){ openPlayStats(text); toast('Read as a PlayStats match report'); return; }
   const k = adKind(text);
   if(!k){ adMsg('Not recognised yet. Paste the whole page: a scorecard (with Batting and Bowling) or a Ball by ball page.'); return; }
   if(k==='bbb'){ openFill(); const t = document.getElementById('bbb-text'); if(t) t.value = text; bbbRead(text); toast('Read as ball by ball'); }
@@ -4011,6 +4128,7 @@ async function adFile(file){
     const lib = await loadPdfJs(), pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;
     let txt = '';
     for(let pn = 1; pn <= Math.min(pdf.numPages, 4); pn++){ const tc = await (await pdf.getPage(pn)).getTextContent(); txt += tc.items.map(i=>i.str).join(' ') + '\n'; }
+    if(/TOP STANDS/.test(txt) && /FALL OF WICKETS/.test(txt)){ const full = await psPdfText(file); if(psIsReport(full)){ openPlayStats(full); return; } }
     const isScorecard = /fall of wickets/i.test(txt) && /batting/i.test(txt) && /bowling/i.test(txt);
     closeModal();
     if(isScorecard){ openScorecardFill(); scPdf(file); } else importAnalyst(file);
