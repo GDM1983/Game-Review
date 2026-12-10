@@ -123,12 +123,14 @@
   .empty-title{font-family:var(--serif);font-size:20px;font-weight:560;color:var(--ink);margin-bottom:16px;}
 
   /* ---------- Tabs ---------- */
-  .tabbar-wrap{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:22px 0 18px;}
-  .tabbar{display:flex;align-items:center;gap:4px;overflow-x:auto;padding-bottom:2px;}
-  @media (max-width:600px){.tabbar-wrap{flex-direction:column-reverse;align-items:flex-end;} .tabbar{align-self:stretch;}}
-  .tab{font-size:13.5px;font-weight:600;color:var(--ink-soft);background:transparent;border:none;padding:9px 15px;border-radius:9px;cursor:pointer;white-space:nowrap;transition:background .15s,color .15s;}
+  .mr-title{font-family:var(--serif);font-size:15px;font-weight:600;color:var(--ink-soft);margin:20px 2px 8px;letter-spacing:.02em;}
+  .tabbar-wrap{display:block;margin:0 0 10px;}
+  .tabbar{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;width:100%;}
+  .mr-tools{display:flex;justify-content:flex-end;gap:8px;margin:0 0 14px;}
+  .mr-tools .tool-btn.on{background:var(--turf);color:var(--bone);border-color:var(--turf);}
+  .tab{font-size:15px;font-weight:650;color:var(--ink);background:var(--paper);border:1px solid var(--line);padding:14px 8px;border-radius:12px;cursor:pointer;text-align:center;transition:background .15s,color .15s;}
   .tab:hover{background:var(--line-soft);}
-  .tab.active{background:var(--turf);color:var(--bone);}
+  .tab.active{background:var(--turf);color:var(--bone);border-color:var(--turf);}
   .tab .count{font-size:11px;opacity:.7;margin-left:4px;}
 
   /* ---------- Panels ---------- */
@@ -2029,9 +2031,10 @@ function md_matchHeroInner(g){
 }
 function renderMatch(){
   const g = G();
-  const tabs = [['summary',L('tab.summary')],['players',L('tab.players'),playerGroups(g).length],['export',L('tab.export')]];
+  const tabs = [['info','Match info'],['summary',LE('gs.summary')],['players',L('tab.players'),playerGroups(g).length]];
   let body = '';
-  if(view.tab==='players') body = tabPlayers(g);
+  if(view.tab==='info') body = `<div class="panel">${matchInfoInner(g)}</div>`;
+  else if(view.tab==='players') body = tabPlayers(g);
   else if(view.tab==='wtp') body = tabWtp(g);
   else if(view.tab==='export') body = tabExport(g);
   else body = tabMatchSummary(g);
@@ -2043,10 +2046,11 @@ function renderMatch(){
       <div data-live="matchHero">${matchHeroInner(g)}</div>
     </div>
   </header>
+  <div class="mr-title">Match review</div>
   <div class="tabbar-wrap">
     <div class="tabbar" role="tablist">${tabs.map(([k,l,c])=>`<button class="tab ${view.tab===k?'active':''}" role="tab" aria-selected="${view.tab===k}" onclick="setTab('${k}')">${esc(l)}${c?`<span class="count">${c}</span>`:''}</button>`).join('')}</div>
-    <button class="tool-btn danger" onclick="deleteMatch()">Delete match</button>
   </div>
+  <div class="mr-tools"><button class="tool-btn ${view.tab==='export'?'on':''}" onclick="setTab('export')">${esc(L('tab.export'))}</button><button class="tool-btn danger" onclick="deleteMatch()">Delete match</button></div>
   ${body}`;
 }
 
@@ -2224,7 +2228,7 @@ function tabMatchSummary(g){
     + casc('bowl', LE('tab.bowling'), tabBowling(g) + playerNamesList(g, 'bowl'))
     + casc('field', LE('tab.fielding'), tabFielding(g))
     + `</div>`;
-  return casc('info', LE('gs.info'), matchInfoInner(g)) + casc('summary', LE('gs.summary'), inner);
+  return `<div class="panel">${inner}</div>`;
 }
 function jumpTo(id){ const el = document.getElementById(id); if(el) window.scrollTo({top: el.getBoundingClientRect().top + window.scrollY - 70, behavior:'smooth'}); }
 
