@@ -469,6 +469,8 @@
   .std-rate button:hover{border-color:var(--turf-light);}
   .casc-h{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;color:inherit;} .casc-h .panel-title{flex:1;margin:0;}
   .casc-b{display:none;margin-top:14px;} .casc.open>.casc-b{display:block;} .casc.open>.casc-h .chev{transform:rotate(180deg);} .casc{margin-bottom:12px;} .casc .panel{box-shadow:none;border-color:var(--line);}
+  .cp-doc{display:block;width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;margin:10px 0 14px;height:420px;}
+  .cp-rate-t{font-family:var(--serif);font-size:16px;font-weight:600;color:var(--ink);margin:6px 0 4px;}
   .casc-sub{font-size:12.5px;color:var(--ink-soft);} .pl-names .player-card{margin-bottom:8px;}
   .cp-seg{margin:2px 0 12px;} .cp-stat{font-size:13.5px;color:var(--ink-soft);background:var(--bone);border-radius:10px;padding:10px 12px;margin-bottom:12px;}
   .cp-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:7px 0;border-bottom:1px solid var(--line);} .cp-row:last-of-type{border-bottom:0;}
@@ -1833,6 +1835,7 @@ function togglePlayer(id){
   const open = el.classList.toggle('open');
   el.querySelector('.pc-toggle').setAttribute('aria-expanded', open);
   if(open) openPlayers.add(id); else openPlayers.delete(id);
+  if(open){ el.querySelectorAll('.cp-slot').forEach(sl=>{ const x = groupById(sl.dataset.x); if(x) sl.outerHTML = reviewFrame(G(), x, sl.dataset.k); }); }
 }
 function setAllPlayers(list, open){
   G()[list].forEach(p=>{ if(open) openPlayers.add(p.id); else openPlayers.delete(p.id); });
@@ -2315,6 +2318,20 @@ function prStat(g, x, kind){
   const p = x[kind], f = p ? (kind==='bat' ? batFig(p) : bowlFig(p)) : '';
   return f && f!=='–' ? f : (kind==='bat' ? 'Did not bat, or no figures yet.' : 'Did not bowl, or no figures yet.');
 }
+/* The player's review document shown inside the card: the same page as the PDF, scaled to fit the screen */
+function reviewFrame(g, x, kind){
+  const name = groupName(x); if(!name) return '<div class="muted" style="margin:10px 0">Add the player name (under Edit figures) to see their review.</div>';
+  let html = '';
+  try{
+    const doc = kind==='bowl' ? bowlingDoc(g, name) : battingDoc(g, name);
+    html = docHtml([doc], `${name} review`, {});
+  }catch(e){ console.warn(e); return '<div class="muted" style="margin:10px 0">The review could not be built yet. Fill the match first.</div>'; }
+  html = html.replace(/<div class="d-bar">[\s\S]*?<\/div>/, '').replace(/<script>[\s\S]*<\/script>\s*<\/body>/, `<script>
+    function h(){ try{ var w = frameElement.clientWidth, z = Math.min(1, (w-6)/730); document.body.style.zoom = z; document.body.style.background = '#fff'; var pg = document.querySelector('.d-page'); if(pg){ pg.style.margin = '0 auto'; pg.style.boxShadow = 'none'; pg.style.zoom = 1; } frameElement.style.height = document.documentElement.scrollHeight + 'px'; }catch(e){} }
+    addEventListener('load', h); setTimeout(h, 300); setTimeout(h, 1200); addEventListener('resize', h);
+  <\/script></body>`);
+  return `<iframe class="cp-doc" title="${esc(name)} review" srcdoc="${html.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></iframe>`;
+}
 function coachPlayerCard(g, x, fixed){
   const pid = fixed ? x.id+'-'+fixed : x.id;
   const open = openPlayers.has(pid), name = groupName(x), kind = fixed || prKind(x), r = name ? prRec(g, name, kind) : null;
@@ -2333,11 +2350,12 @@ function coachPlayerCard(g, x, fixed){
     </button>
     <div class="pc-body">
       ${fixed ? '' : `<div class="seg pl-tabs cp-seg"><button class="${kind==='bat'?'on':''}" onclick="prSetKind('${x.id}','bat')">Batting</button><button class="${kind==='bowl'?'on':''}" onclick="prSetKind('${x.id}','bowl')">Bowling</button></div>`}
-      <div class="cp-stat">${esc(prStat(g, x, kind))}</div>
+      ${open ? reviewFrame(g, x, kind) : `<div class="cp-slot" data-x="${x.id}" data-k="${kind}"></div>`}
+      <div class="cp-rate-t">Rate ${esc(name||'this player')}</div>
       ${rows}
       <label class="field-label">Comment (optional)</label>
       <textarea placeholder="Anything you want to add for ${esc(name||'this player')}…" oninput="prSetComment('${x.id}','${kind}',this.value)">${esc((r&&r.comment)||'')}</textarea>
-      <div class="cp-actions"><button class="ghost-btn" onclick="prDownload('${x.id}','${kind}')">Download PDF</button></div>
+      <div class="cp-actions"><button class="primary-btn" onclick="prDownload('${x.id}','${kind}')">Download PDF</button></div>
       <details class="cp-more"><summary>Edit figures, fielding, name</summary>
         <div class="pc-body-top" style="margin-top:10px">
           <div><label class="field-label" style="margin-top:0">Player name</label>
