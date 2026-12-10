@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Match Review: find and save my data</title>
+<style>
+  :root{--bg:#F4F1E8;--card:#fff;--tx:#1B1F1C;--mu:#5d665f;--ac:#6E1B3C;--bd:#E6E1D4;--ok:#2E7D5B;--bad:#B5453D;--warn:#8A6418;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+  @media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#15110f;--card:#201a18;--tx:#efe9e2;--mu:#a89f96;--ac:#e08aa8;--bd:#3a302c;--ok:#6fcf97;--bad:#ff8f86;--warn:#e0b25a}}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;padding:14px}
+  main{max-width:820px;margin:0 auto}
+  header{background:#6E1B3C;color:#FBFAF6;border-radius:12px;padding:16px 18px}
+  header h1{font:700 21px Georgia,serif;margin:0 0 4px}
+  header p{margin:0;font-size:13px;opacity:.9}
+  .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:14px 16px;margin:12px 0}
+  h2{font:700 17px Georgia,serif;color:var(--ac);margin:0 0 6px}
+  h3{font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--mu);margin:14px 0 4px}
+  .mu{color:var(--mu);font-size:13px}
+  .safe{display:inline-block;background:rgba(46,125,91,.12);color:var(--ok);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700}
+  button,.btn{font:600 14px inherit;font-family:inherit;border:1.5px solid var(--ac);background:var(--card);color:var(--ac);border-radius:10px;padding:10px 14px;cursor:pointer}
+  button.main{background:var(--ac);color:#fff}
+  button:disabled{opacity:.5;cursor:default}
+  .row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0 0}
+  .w{overflow-x:auto}
+  table{border-collapse:collapse;width:100%;font-size:13px}
+  th,td{padding:6px 8px;border-bottom:1px solid var(--bd);text-align:left;white-space:nowrap}
+  th{color:var(--mu);font-weight:600;font-size:12px}
+  .tag{font-size:11px;font-weight:700;border-radius:999px;padding:1px 8px}
+  .tag.ok{background:rgba(46,125,91,.12);color:var(--ok)} .tag.warn{background:rgba(200,147,57,.18);color:var(--warn)} .tag.bad{background:rgba(181,69,61,.14);color:var(--bad)}
+  .msg{font-size:13px;margin:8px 0;color:var(--mu)} .msg.bad{color:var(--bad)} .msg.ok{color:var(--ok)}
+  input{font:16px inherit;font-family:inherit;border:1px solid var(--bd);border-radius:8px;padding:10px;width:100%;background:var(--bg);color:var(--tx);margin:4px 0 8px}
+  details{margin-top:8px} summary{cursor:pointer;font-weight:600;color:var(--ac)}
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Find and save my match data</h1>
+    <p>Read only: this page never changes, saves over or deletes anything. It only looks and lets you download copies.</p>
+  </header>
+
+  <section class="card" id="localCard">
+    <h2>1. Saved on this device</h2>
+    <p class="mu">Your browser keeps its own copy of the Match Review. Every time the app opens it refreshes that copy from the cloud, so on a device that has <b>not</b> opened the app since the problem began, this copy may still hold your newest games. Check every phone and computer you use, and download before opening the app on any of them.</p>
+    <div id="localOut" class="msg">Looking…</div>
+  </section>
+
+  <section class="card" id="cloudCard">
+    <h2>2. Stored in the cloud</h2>
+    <p class="mu">Lists everything in the cloud database, including games that exist but are no longer attached to a season (those are the ones that would explain missing matches).</p>
+    <div id="authOut" class="msg">Loading sign-in…</div>
+    <div id="signin" hidden>
+      <input id="em" type="email" inputmode="email" autocomplete="username" placeholder="Coach email">
+      <input id="pw" type="password" autocomplete="current-password" placeholder="Password">
+      <div class="row"><button class="main" id="goSign">Sign in</button></div>
+    </div>
+    <div class="row"><button class="main" id="goCloud" disabled>Look in the cloud</button></div>
+    <div id="cloudOut"></div>
+  </section>
+
+  <p class="mu">Next step: send the downloaded file(s) back to Claude in the chat. Do not use "Restore from backup" in the app until the contents have been checked, because restoring replaces what is there now.</p>
+</main>
+
+<script type="module">
+const $ = id => document.getElementById(id);
+const esc = s => String(s == null ? '' : s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString('en-AU', {day:'numeric', month:'short', hour:'numeric', minute:'2-digit'}); };
+function save(name, obj){
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 1)], {type:'application/json'}));
+  a.download = name; document.body.appendChild(a); a.click(); a.remove();
+}
+const stamp = () => new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+/* ---------- 1. this device's saved copy (never the key, never written) ---------- */
+const LOCAL_KEYS = [['qb2xi-review:data:v1', 'Current copy on this device'], ['qb2xi-review:before-firebase-merge', 'Older safety copy (made when the cloud move happened)']];
+function gamesOf(db){
+  const out = [];
+  (db.seasons || []).forEach(s => (s.games || []).forEach(g => out.push({season: s.name || s.id, program: s.programId || '2xi', round: g.round, opp: g.opponent, date: g.date, fmt: g.format || 'multi', res: g.result})));
+  return out;
+}
+(function local(){
+  const el = $('localOut'); let html = '', found = 0;
+  LOCAL_KEYS.forEach(([k, label], i) => {
+    let raw = null; try { raw = localStorage.getItem(k); } catch(e){}
+    if (!raw) { html += `<p class="mu"><b>${esc(label)}:</b> nothing stored.</p>`; return; }
+    let db = null; try { db = JSON.parse(raw); } catch(e){}
+    if (!db || !Array.isArray(db.seasons)) { html += `<p class="mu"><b>${esc(label)}:</b> present but unreadable.</p>`; return; }
+    found++;
+    const gs = gamesOf(db), t20 = gs.filter(g => g.fmt === 't20').length;
+    html += `<h3>${esc(label)}</h3><p>${gs.length} game${gs.length === 1 ? '' : 's'} found (${t20} T20)${db.pending ? ' · <span class="tag warn">has unsaved changes</span>' : ''}${gs.length === 0 ? ' · seasons not loaded on this device' : ''}</p>`;
+    if (gs.length) html += `<div class="w"><table><tr><th>Season</th><th>Round</th><th>Opponent</th><th>Date</th><th>Format</th></tr>${gs.map(g => `<tr><td>${esc(g.season)}</td><td>${esc(g.round)}</td><td>${esc(g.opp)}</td><td>${esc(g.date)}</td><td>${esc(g.fmt)}</td></tr>`).join('')}</table></div>`;
+    html += `<div class="row"><button class="main" data-dl="${i}">Download this copy</button></div>`;
+  });
+  el.className = ''; el.innerHTML = html + (found ? '' : '<p class="msg">Nothing from the Match Review is saved on this device. Try the other devices and browsers you use.</p>');
+  el.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => {
+    const [k] = LOCAL_KEYS[+b.dataset.dl]; save(`match-review-this-device-${+b.dataset.dl ? 'older' : 'current'}-${stamp()}.json`, JSON.parse(localStorage.getItem(k)));
+  });
+})();
+
+/* ---------- 2. the cloud (read only: get / list, never set or delete) ---------- */
+let fb = null;
+try {
+  const [{initializeApp}, {getAuth, onAuthStateChanged, signInWithEmailAndPassword}, {getFirestore, collection, getDocs}] = await Promise.all([
+    import('https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js'),
+    import('https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js')]);
+  const app = initializeApp({apiKey:'AIzaSyAiVNZO7GNDi7tAx0XC7A-HGFBrSYrhg2s', authDomain:'qc-session-planner.firebaseapp.com', projectId:'qc-session-planner', storageBucket:'qc-session-planner.firebasestorage.app', messagingSenderId:'877201142937', appId:'1:877201142937:web:da043fba4a27c3c205b408'});
+  const auth = getAuth(app), db = getFirestore(app);
+  fb = {auth, db, collection, getDocs, signInWithEmailAndPassword};
+  onAuthStateChanged(auth, u => {
+    $('authOut').className = 'msg ' + (u ? 'ok' : '');
+    $('authOut').textContent = u ? 'Signed in as ' + u.email : 'Not signed in. Sign in with your coach email to look in the cloud.';
+    $('signin').hidden = !!u; $('goCloud').disabled = !u;
+  });
+} catch (e) {
+  $('authOut').className = 'msg bad'; $('authOut').textContent = 'Could not load the cloud tools (' + (e && e.message || e) + '). Check the connection and reload.';
+}
+$('goSign').onclick = async () => {
+  if (!fb) return; $('authOut').className = 'msg'; $('authOut').textContent = 'Signing in…';
+  try { await fb.signInWithEmailAndPassword(fb.auth, $('em').value.trim(), $('pw').value); }
+  catch (e) { $('authOut').className = 'msg bad'; $('authOut').textContent = 'Sign-in failed: ' + (e.code || e.message); }
+};
+const parse = d => { try { return JSON.parse(d.json); } catch(e){ return null; } };
+$('goCloud').onclick = async () => {
+  const out = $('cloudOut'); out.innerHTML = '<p class="msg">Reading…</p>';
+  let docs;
+  try { docs = (await fb.getDocs(fb.collection(fb.db, 'matchReview'))).docs.map(d => ({id: d.id, ...d.data()})); }
+  catch (e) { out.innerHTML = `<p class="msg bad">The cloud would not list its items (${esc(e.code || e.message)}). This usually means its security rules only allow opening items one at a time. Tell Claude this exact message.</p>`; return; }
+  const recs = docs.map(d => ({id: d.id, updated: d.updated || '', by: d.by || '', rec: parse(d)}));
+  const index = recs.find(r => r.id === 'index');
+  const seasonIds = new Set(((index && index.rec && index.rec.seasons) || []).map(s => s._bin).filter(Boolean));
+  const seasons = recs.filter(r => r.rec && (seasonIds.has(r.id) || (Array.isArray(r.rec.games) && r.rec.name !== undefined)));
+  const linked = new Set(); seasons.forEach(s => (s.rec.games || []).forEach(g => g && g._bin && linked.add(g._bin)));
+  const seasonName = new Map(); seasons.forEach(s => seasonName.set(s.id, s.rec.name || s.id));
+  const gameOf = new Map(); seasons.forEach(s => (s.rec.games || []).forEach(g => g && g._bin && gameOf.set(g._bin, s.rec.name)));
+  const games = recs.filter(r => r.rec && !seasons.includes(r) && r.id !== 'index' && (r.rec.round !== undefined || r.rec.opponent !== undefined || r.rec.batters));
+  games.sort((a, b) => (b.updated || '').localeCompare(a.updated || ''));
+  const orphans = games.filter(g => !linked.has(g.id));
+  const t20 = games.filter(g => g.rec.format === 't20').length;
+  out.innerHTML = `
+    <p><b>${recs.length}</b> items in the cloud: <b>${games.length}</b> games (${t20} T20), <b>${seasons.length}</b> seasons.
+    ${orphans.length ? `<span class="tag bad">${orphans.length} game${orphans.length === 1 ? '' : 's'} not attached to any season</span>` : '<span class="tag ok">every game is attached to a season</span>'}</p>
+    <div class="row"><button class="main" id="dlAll">Download everything from the cloud</button></div>
+    <h3>Games found, newest saved first</h3>
+    <div class="w"><table><tr><th>Round</th><th>Opponent</th><th>Date</th><th>Format</th><th>Last saved</th><th>Season</th></tr>
+    ${games.map(g => `<tr><td>${esc(g.rec.round)}</td><td>${esc(g.rec.opponent)}</td><td>${esc(g.rec.date)}</td><td>${esc(g.rec.format || 'multi')}</td><td>${esc(when(g.updated))}</td><td>${linked.has(g.id) ? esc(gameOf.get(g.id)) : '<span class="tag bad">not attached</span>'}</td></tr>`).join('') || '<tr><td colspan="6">No games found.</td></tr>'}</table></div>
+    <details><summary>Seasons and settings</summary><div class="w"><table><tr><th>Season</th><th>Games listed</th><th>Last saved</th></tr>
+    ${seasons.map(s => `<tr><td>${esc(s.rec.name)}</td><td>${(s.rec.games || []).length}</td><td>${esc(when(s.updated))}</td></tr>`).join('')}
+    <tr><td>Index (season list)</td><td>${index && index.rec ? (index.rec.seasons || []).length + ' seasons' : 'missing'}</td><td>${index ? esc(when(index.updated)) : ''}</td></tr></table></div></details>`;
+  $('dlAll').onclick = () => save(`match-review-cloud-everything-${stamp()}.json`, {note: 'Read-only export of the matchReview collection', exported: new Date().toISOString(), docs: docs});
+};
+</script>
+</body>
+</html>
