@@ -2090,10 +2090,13 @@ function matchInfoInner(g){
     <div class="url-row">
       <input type="url" placeholder="https://" value="${esc(g.scorecardUrl)}" oninput="setScorecard(this.value)">
       <button class="ghost-btn" onclick="openScorecard()">Open</button>
-      <button class="primary-btn" onclick="openScorecardFill()">Fill from scorecard</button>
-      <button class="primary-btn" onclick="openFill()">Fill from ball by ball</button>
-      <button class="primary-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Add analyst report'}</button>
-    </div>`;
+      <button class="primary-btn" onclick="openAddData()">Add match data</button>
+    </div>
+    <details class="add-more"><summary>Add one kind at a time</summary><div class="url-row" style="margin-top:8px">
+      <button class="ghost-btn" onclick="openScorecardFill()">Scorecard</button>
+      <button class="ghost-btn" onclick="openFill()">Ball by ball</button>
+      <button class="ghost-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Analyst report'}</button>
+    </div></details>`;
 }
 function tabSummaryOld(g){
   const s = S();
@@ -2118,10 +2121,13 @@ function tabSummaryOld(g){
     <div class="url-row">
       <input type="url" placeholder="https://" value="${esc(g.scorecardUrl)}" oninput="setScorecard(this.value)">
       <button class="ghost-btn" onclick="openScorecard()">Open</button>
-      <button class="primary-btn" onclick="openScorecardFill()">Fill from scorecard</button>
-      <button class="primary-btn" onclick="openFill()">Fill from ball by ball</button>
-      <button class="primary-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Add analyst report'}</button>
+      <button class="primary-btn" onclick="openAddData()">Add match data</button>
     </div>
+    <details class="add-more"><summary>Add one kind at a time</summary><div class="url-row" style="margin-top:8px">
+      <button class="ghost-btn" onclick="openScorecardFill()">Scorecard</button>
+      <button class="ghost-btn" onclick="openFill()">Ball by ball</button>
+      <button class="ghost-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Analyst report'}</button>
+    </div></details>
   </div>
 
   ${sessionPanel(g)}
@@ -3963,6 +3969,52 @@ function anCompact(A){
       milestones:L(`${qld}|Batting milestones`), parts:L(`${qld}|Partnerships`), bowling:L(`${qld}|Bowling`), changers:L(`${qld}|Game changers`),
       oppUsual:L(`${opp}|Played v usually plays`), turning:anyList('Key turning points (full list in section 7)'), drops:anyList('Dropped catches / missed chances'),
       brill:anyList('Tactical brilliance'), errors:anyList('Tactical errors'), collapses:[...L(`${qld}|Collapse patterns`), ...L(`${opp}|Collapse patterns`)]}};
+}
+
+/* ============================= ADD MATCH DATA: one door for everything =============================
+   Paste text or drop a file. It works out what it is (scorecard, ball by ball, analyst report) and hands it to the
+   matching reader, which shows its own preview before anything is saved. Each source only fills what it holds. */
+function openAddData(){
+  document.getElementById('modal-root').innerHTML = `
+  <div class="modal-back" onclick="if(event.target===this)closeModal()">
+    <div class="modal bbb-modal" role="dialog" aria-modal="true" aria-label="Add match data">
+      <div class="modal-head"><div class="modal-title">Add match data</div><button class="icon-btn" onclick="closeModal()" aria-label="Close">×</button></div>
+      <div class="modal-body">
+        <p class="muted" style="margin:0 0 10px">Paste a scorecard page or a ball by ball page, or choose a file (scorecard PDF, analyst report PDF or web page). It works out which it is.</p>
+        <div class="sc-src"><label class="ghost-btn" style="cursor:pointer;">Choose a file<input type="file" accept="application/pdf,.pdf,text/html,.html,.htm" style="display:none" onchange="adFile(this.files[0])"></label></div>
+        <textarea id="ad-text" class="bbb-text" aria-label="Pasted page" placeholder="Paste here" oninput="adText(this.value)"></textarea>
+        <div id="ad-msg" class="bbb-warn" style="display:none"></div>
+      </div>
+    </div>
+  </div>`;
+  setTimeout(()=>{ const t = document.getElementById('ad-text'); if(t) t.focus(); }, 20);
+}
+function adMsg(t){ const el = document.getElementById('ad-msg'); if(el){ el.textContent = t; el.style.display = t ? '' : 'none'; } }
+function adKind(text){
+  let nb = 0, nsc = 0;
+  try{ nb = parseBallByBall(text).count || 0; }catch(e){}
+  try{ const r = scParse(text); nsc = (r.bat||[]).length + (r.bowl||[]).length; }catch(e){}
+  return nb >= 6 && nb >= nsc ? 'bbb' : nsc ? 'sc' : '';
+}
+function adText(text){
+  if(!text.trim()){ adMsg(''); return; }
+  const k = adKind(text);
+  if(!k){ adMsg('Not recognised yet. Paste the whole page: a scorecard (with Batting and Bowling) or a Ball by ball page.'); return; }
+  if(k==='bbb'){ openFill(); const t = document.getElementById('bbb-text'); if(t) t.value = text; bbbRead(text); toast('Read as ball by ball'); }
+  else { openScorecardFill(); const t = document.getElementById('sc-text'); if(t) t.value = text; scRead(text); toast('Read as a scorecard'); }
+}
+async function adFile(file){
+  if(!file) return;
+  if(/\.html?$/i.test(file.name||'') || /html/.test(file.type||'')){ closeModal(); importAnalyst(file); return; }
+  adMsg('Reading the file…');
+  try{
+    const lib = await loadPdfJs(), pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;
+    let txt = '';
+    for(let pn = 1; pn <= Math.min(pdf.numPages, 4); pn++){ const tc = await (await pdf.getPage(pn)).getTextContent(); txt += tc.items.map(i=>i.str).join(' ') + '\n'; }
+    const isScorecard = /fall of wickets/i.test(txt) && /batting/i.test(txt) && /bowling/i.test(txt);
+    closeModal();
+    if(isScorecard){ openScorecardFill(); scPdf(file); } else importAnalyst(file);
+  }catch(e){ adMsg("Couldn't read that file."); }
 }
 function openAnalyst(){
   const inp = document.createElement('input'); inp.type = 'file'; inp.accept = 'application/pdf,.pdf,text/html,.html,.htm';
