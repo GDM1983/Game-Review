@@ -1202,7 +1202,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v80';
+const APP_BUILD = 'v81';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2680,7 +2680,26 @@ function teamSums(games, kind, inn){
 }
 /* One-day: the team's KPIs by phase (overs 1–10, 11–40, 41–50) and overall, from the 10-over blocks. */
 const OD_KPI_PHASES = [['Overs 1–10',[0]],['Overs 11–40',[1,2,3]],['Overs 41–50',[4]]];
+/* T20 phases: Powerplay 1–4, Middle 5–15, Death 16–20, and the Power Surge (two overs, different every game) shown alongside.
+   They are built from the Overs breakdown rows; a row that straddles two phases (a surge at 15–16) is left out of both. */
+function t20PhaseCols(g, kind){
+  const side = kind==='bat' ? 'bat' : 'bowl', ss = segs(g, side), x = g.t20[side], S = parseInt(x.surge);
+  const span = sg=>{ const m = String(sg.key).match(/^(\d+)-(\d+)$/); return m ? [+m[1], +m[2]] : null; };
+  const one = list=>{
+    const t = sumBlocks(list.map(sg=>sg.data), list.map(sg=>sg.balls)); if(!t.n) return null;
+    const bnds = t.fours + t.sixes;
+    return [ kind==='bat' ? srOf(t) : erOf(t), dotPct(t), bndPct(t), bnds ? f1(t.b/bnds) : (t.b ? 'None' : '–'), String(t.r), String(t.w) ];
+  };
+  const mid = ss.filter(sg=>{ const r = span(sg); return r && r[1]<=15; }), death = ss.filter(sg=>{ const r = span(sg); return r && r[0]>=16; });
+  const cols = [{l:'Powerplay 1–4', v:one(ss.filter(sg=>sg.key==='pp'))}, {l:'Middle 5–15', v:one(mid)}, {l:'Death 16–20', v:one(death)}];
+  if(S) cols.push({l:`Power Surge ${S}–${S+1}`, v:one(ss.filter(sg=>sg.surge)), surge:true});
+  cols.push({l:'Overall', v:one(ss)});
+  const cross = ss.find(sg=>{ const r = span(sg); return r && r[0]<=15 && r[1]>=16; });
+  if(cross) cols.note = `The Power Surge overs (${cross.key.replace('-','–')}) run across the end of the middle overs, so they are counted in the Power Surge column and in Overall only.`;
+  return cols;
+}
 function phaseKpiCols(g, kind){
+  if(fmtOf(g)==='t20') return t20PhaseCols(g, kind);
   const side = kind==='bat' ? 'bat' : 'bowl', bl = (g.blockSets && g.blockSets.od && g.blockSets.od[side]) || [];
   const one = idx=>{
     const t = sumBlocks(idx.map(i=>bl[i]), 60); if(!t.n) return null;
@@ -2708,17 +2727,17 @@ function phaseKpiTable(g, kind){
   if(noBlocks){   // nothing in the Overs breakdown yet: the overall column falls back to the players' figures
     const a = teamSums([g], kind, 0), kv = kpiVals(kind, a);
     const sc = String((g.scores||{})[kind==='bat'?'q1':'o1']||'').split('/');
-    if(a.srBalls || a.dotBalls || a.bnds) cols[3].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], sc.length===2&&has(sc[1])?sc[1]:'–', sc.length===2&&has(sc[0])?sc[0]:'–'];
+    if(a.srBalls || a.dotBalls || a.bnds) cols[cols.length-1].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], sc.length===2&&has(sc[1])?sc[1]:'–', sc.length===2&&has(sc[0])?sc[0]:'–'];
   }
   const rows = [[kind==='bat'?'Runs scored':'Runs conceded',4],[kind==='bat'?'Wickets lost':'Wickets taken',5],[kind==='bat'?'S/R':'E/R',0],['Dot %',1],['4s/6s %',2],['Balls per boundary',3]];
   let low = '';
-  if(kind==='bowl'){ const man = g.lowOvers||['','',''], auto = lowOversAuto(g);
+  if(kind==='bowl' && fmtOf(g)==='od'){ const man = g.lowOvers||['','',''], auto = lowOversAuto(g);
     low = `<tr><td class="name">Overs of 2 runs or less</td>${[0,1,2].map(i=>`<td><input type="number" min="0" inputmode="numeric" aria-label="Overs of 2 runs or less, ${OD_KPI_PHASES[i][0]}" style="width:64px;text-align:center;padding:5px 4px;" value="${esc(man[i])}" ${auto?`placeholder="${auto[i]}"`:''} oninput="setLowOvers(${i},this.value)"></td>`).join('')}<td style="font-weight:700" data-low-total>${lowOversTotalText(g)}</td></tr>`; }
-  return `<div class="table-wrap"><table class="stat-table phase-kpi"><thead><tr><th></th>${cols.map(c=>`<th>${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map(([r,i])=>`<tr><td class="name">${r}</td>${cols.map(c=>`<td${c.l==='Overall'?' style="font-weight:700"':''}>${c.v?c.v[i]:'–'}</td>`).join('')}</tr>`).join('')}${low}</tbody></table></div>${noBlocks ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">The phase figures fill in from the <b>Overs breakdown</b> above (overs, runs, wickets, dots, 4s and 6s for each 10 overs), or from a ball-by-ball paste.</div>` : ''}`;
+  return `<div class="table-wrap"><table class="stat-table phase-kpi"><thead><tr><th></th>${cols.map(c=>`<th>${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map(([r,i])=>`<tr><td class="name">${r}</td>${cols.map(c=>`<td${c.l==='Overall'?' style="font-weight:700"':''}>${c.v?c.v[i]:'–'}</td>`).join('')}</tr>`).join('')}${low}</tbody></table></div>${cols.note ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">${esc(cols.note)}</div>` : ''}${noBlocks ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">The phase figures fill in from the <b>Overs breakdown</b> above (overs, runs, wickets, dots, 4s and 6s for each group of overs), or from a ball-by-ball paste.</div>` : ''}`;
 }
 function teamKpiInner(kind){
   const g = G(), multi = !isLtd(g);
-  if(fmtOf(g)==='od') return phaseKpiTable(g, kind);
+  if(fmtOf(g)==='od' || fmtOf(g)==='t20') return phaseKpiTable(g, kind);
   const rows = multi ? [['Match',0],['1st innings',1],['2nd innings',2]] : [['',0]];
   return rows.map(([l,inn])=>{ const a = teamSums([g], kind, inn); if(inn && !a.srBalls && !a.dotBalls && !a.bnds) return '';
     return `${l?`<div class="kt-cap">${l}</div>`:''}<div class="kt-row team">${kpiTiles(kpiVals(kind, a))}</div>`; }).join('');
@@ -2727,8 +2746,8 @@ function teamKpiPanel(kind){
   return `<div class="kpi-head">Team ${kind==='bat'?'batting':'bowling'} KPIs</div><div data-live="teamKpi" data-arg="${kind}">${teamKpiInner(kind)}</div>`;
 }
 function teamKpiText(g, kind){
-  if(fmtOf(g)==='od'){ const cols = phaseKpiCols(g, kind).filter(c=>c.v), lab = kind==='bat'?'S/R':'E/R';
-    if(cols.length) return cols.map(c=>`${c.l}: ${c.v[5]}/${c.v[4]}, ${lab} ${c.v[0]}, Dot ${c.v[1]}, 4s/6s ${c.v[2]}, BPB ${c.v[3]}`).join(' · ') + (kind==='bowl' && lowOversTotalText(g)!=='–' ? ` · Overs of 2 or less: ${lowOversTotalText(g)}` : ''); }
+  if(fmtOf(g)==='od' || fmtOf(g)==='t20'){ const cols = phaseKpiCols(g, kind).filter(c=>c.v), lab = kind==='bat'?'S/R':'E/R';
+    if(cols.length) return cols.map(c=>`${c.l}: ${c.v[5]}/${c.v[4]}, ${lab} ${c.v[0]}, Dot ${c.v[1]}, 4s/6s ${c.v[2]}, BPB ${c.v[3]}`).join(' · ') + (kind==='bowl' && fmtOf(g)==='od' && lowOversTotalText(g)!=='–' ? ` · Overs of 2 or less: ${lowOversTotalText(g)}` : ''); }
   const v = kpiVals(kind, teamSums([g], kind, 0)).filter(([,x])=>x!=='–');
   return v.map(([l,x])=>`${l} ${x}`).join(', ');
 }
@@ -4919,16 +4938,19 @@ function rvTwo(g, cards){ return `<div class="rv-pad rv-grid${cards.length===1?'
 function rvCardBox(title, sub, inner, cls){ return `<div class="rv-card${cls?' '+cls:''}"><div class="rv-ch"><h2>${esc(title)}</h2>${sub?`<span>${esc(sub)}</span>`:''}</div>${inner}</div>`; }
 
 /* ---- Phases (50-over and T20) and a short fielding line, shared by the player pages ---- */
-function rvPhaseDefs(g){ const f = fmtOf(g);
-  return f==='od' ? [['Powerplay','1–10',1,10],['Middle','11–40',11,40],['Death','41–50',41,50]]
-    : f==='t20' ? [['Powerplay','1–4',1,4],['Middle','5–15',5,15],['Death','16–20',16,20]] : null; }
+function rvPhaseDefs(g, side){ const f = fmtOf(g);
+  if(f==='od') return [['Powerplay','1–10',1,10],['Middle','11–40',11,40],['Death','41–50',41,50]];
+  if(f!=='t20') return null;
+  const d = [['Powerplay','1–4',1,4],['Middle','5–15',5,15],['Death','16–20',16,20]], S = side && g.t20 && g.t20[side] ? parseInt(g.t20[side].surge) : 0;
+  if(S) d.push(['Power Surge', `${S}–${S+1}`, S, S+1]);   // the two surge overs sit inside middle or death too, so this row overlaps them
+  return d; }
 function rvMiniTable(head, rows){
   const cols = `grid-template-columns:${head.length>5 ? '1.9fr' : '1.6fr'} repeat(${head.length-1}, minmax(0,1fr))`;
   return `<div class="rv-tab" style="margin:2px 0 0;"><div class="rv-tr rv-th" style="${cols}"><span></span>${head.slice(1).map(h=>`<span>${h}</span>`).join('')}</div>
     ${rows.map(r=>`<div class="rv-tr${r.cls?' '+r.cls:''}" style="${cols}">${r.cells.map((c,i)=>`<span${i===0?' class="rv-l"':''}>${c}</span>`).join('')}</div>`).join('')}</div>`;
 }
 function rvPhaseCard(g, kind, inns, a){
-  const defs = rvPhaseDefs(g); if(!defs) return '';
+  const defs = rvPhaseDefs(g, kind); if(!defs) return '';
   const balls = inns.flatMap(i=>i.mine||[]), lab = d=>`<b>${d[0]}</b> <span class="rv-mut" style="margin-left:3px;white-space:nowrap;">${d[1]}</span>`;
   const none = d=>({cls:'rv-dim', cells:[lab(d), '–','–','–','–','–','–']});
   if(kind==='bat'){
@@ -5471,11 +5493,11 @@ function rvList(rows, empty){
 function phaseColsFilled(g, kind){
   const cols = phaseKpiCols(g, kind);
   if(!cols.some(c=>c.v)){ const a = teamSums([g], kind, 0), kv = kpiVals(kind, a), sc = String((g.scores||{})[kind==='bat'?'q1':'o1']||'').split('/');
-    if(a.srBalls || a.dotBalls || a.bnds) cols[3].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], sc.length===2&&has(sc[1])?sc[1]:'–', sc.length===2&&has(sc[0])?sc[0]:'–']; }
+    if(a.srBalls || a.dotBalls || a.bnds) cols[cols.length-1].v = [kv[0][1], kv[1][1], kv[2][1], kv[3][1], sc.length===2&&has(sc[1])?sc[1]:'–', sc.length===2&&has(sc[0])?sc[0]:'–']; }
   return cols;
 }
 function rvTeamPhaseRows(g, balls, kind){
-  const defs = rvPhaseDefs(g); if(!defs || !balls.length) return null;
+  const defs = rvPhaseDefs(g, kind); if(!defs || !balls.length) return null;
   return defs.map(d=>{ const lab = `<b>${d[0]}</b> <span class="rv-mut" style="margin-left:3px;white-space:nowrap;">${d[1]}</span>`, bs = balls.filter(x=>x.over>=d[2] && x.over<=d[3]), legal = bs.filter(x=>!x.nb && !x.wd).length;
     if(!legal) return {cls:'rv-dim', cells:[lab,'–','–','–','–','–','–']};
     const runs = bs.reduce((m,x)=>m+x.bat+x.nb+x.wd+x.b+x.lb,0), dots = bs.filter(x=>!x.nb && !x.wd && x.bat===0 && !x.b && !x.lb).length;
@@ -5483,11 +5505,11 @@ function rvTeamPhaseRows(g, balls, kind){
 }
 function rvTeamKpi(g, kind){
   const bat = kind==='bat', title = bat ? 'Batting KPIs' : 'Bowling KPIs';
-  if(fmtOf(g)==='od'){
+  if(fmtOf(g)==='od' || fmtOf(g)==='t20'){
     const cols = phaseColsFilled(g, kind); if(!cols.some(c=>c.v)) return '';
     const rows = [[bat?'Runs scored':'Runs conceded',4],[bat?'Wickets lost':'Wickets taken',5],[bat?'S/R':'E/R',0],['Dot %',1],['4s/6s %',2],['Balls per boundary',3]].map(([l,i])=>({cells:[l, ...cols.map(c=>c.v?c.v[i]:'–')]}));
-    if(!bat){ const lv = lowOversVals(g); if(lv.some(x=>x!==null)) rows.push({cells:['Overs of 2 runs or less', ...lv.map(x=>x===null?'–':x), lowOversTotalText(g)]}); }
-    return rvCardBox(title, '', rvMiniTable(['', ...cols.map(c=>c.l)], rows), 'wide');
+    if(!bat && fmtOf(g)==='od'){ const lv = lowOversVals(g); if(lv.some(x=>x!==null)) rows.push({cells:['Overs of 2 runs or less', ...lv.map(x=>x===null?'–':x), lowOversTotalText(g)]}); }
+    return rvCardBox(title, '', rvMiniTable(['', ...cols.map(c=>c.l)], rows) + (cols.note ? `<div class="rv-note" style="padding-top:5px;">${esc(cols.note)}</div>` : ''), 'wide');
   }
   const multi = !isLtd(g), cols = (multi ? [['Match',0],['1st innings',1],['2nd innings',2]] : [['Innings',0]]).map(([l,inn])=>({l, a:teamSums([g], kind, inn), inn})).filter(c=>!c.inn || c.a.srBalls || c.a.dotBalls || c.a.bnds);
   const kv = cols.map(c=>kpiVals(kind, c.a)); if(!kv.length || !kv[0].some(([,x])=>x!=='–')) { if(!kv.length) return ''; }
@@ -5528,8 +5550,8 @@ function teamSummaryPage(g, full){
   const oppBowl = opp.bowls.slice(0, full ? 99 : 3).map(b=>[rvNice(b.name), `${b.o}-${b.m}-${b.r}-${b.w}`, '']);
   const parts = (g.partnerships||[]).filter(x=>has(x.runs)).sort((a,b)=>num(b.runs)-num(a.runs)).slice(0,4).map(x=>[`${x.runs} runs`, x.wicket?`${x.wicket} wicket`:'', x.batters||'']);
   const ft = fieldingTotals([g]), fld = fieldingHasData(ft) && (ft.taken + ft.dropped + ft.ro + ft.dh + ft.bs) > 0;
-  const kpiSide = isLtd(g) && fmtOf(g)!=='od' && bk && wk;   // a short two-column table each: side by side
-  const body = `<div class="rv-pad rv-grid one">${cards.join('')}${kpiSide ? '' : bk + wk}</div>${kpiSide ? rvTwo(g, [bk.replace(' wide"','"'), wk.replace(' wide"','"')]) : ''}${rvTeamPhases(g)}
+  const kpiSide = false;   // a short two-column table each: side by side
+  const body = `<div class="rv-pad rv-grid one">${cards.join('')}${bk}${wk}</div>${(fmtOf(g)==='t20' && (!bk || !wk)) ? rvTeamPhases(g) : ''}
     ${rvTwo(g, [rvCardBox('QLD batters', full ? 'all innings' : 'top scores', rvList(topBat, 'No batting figures yet')), rvCardBox('QLD bowlers', full ? 'all innings' : 'best figures', rvList(topBowl, 'No bowling figures yet'))])}
     ${(oppBat.length||oppBowl.length) ? rvTwo(g, [rvCardBox(`${o} batters`, full ? 'all innings' : 'top scores', rvList(oppBat)), rvCardBox(`${o} bowlers`, full ? 'all innings' : 'best figures', rvList(oppBowl))]) : ''}
     ${(parts.length || fld) ? rvTwo(g, [parts.length ? rvCardBox('Partnerships', 'biggest', rvList(parts, 'None recorded')) : '', fld ? rvCardBox('Fielding', '', `<div class="rv-note" style="font-size:12px;color:#1B1F1C;">${esc(fieldingText(ft))}</div>`) : ''].filter(Boolean)) : ''}`;
