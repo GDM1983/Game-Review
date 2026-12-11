@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v77';
+const APP_BUILD = 'v78';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2319,7 +2319,7 @@ function prRec(g, name, kind, make){
   if(make){ g.pr = g.pr||{}; g.pr[k] = g.pr[k]||{}; g.pr[k][kind] = g.pr[k][kind]||{comment:''}; }
   return ((g.pr||{})[k]||{})[kind] || null;
 }
-function prAny(r){ return !!r && (WTP_KEYS.some(k=>+r[k]>0) || !!String(r.comment||'').trim()); }
+function prAny(r){ return !!r && !!String(r.comment||'').trim(); }   // players are no longer rated: Way to Play is rated for the match; only an optional comment per player remains
 function prKind(x){ const t = (view.pRate||{})[x.id]; return t || (x.bat ? 'bat' : x.bowl ? 'bowl' : 'bat'); }
 function prSetKind(id, kind){ view.pRate = view.pRate||{}; view.pRate[id] = kind; render(); }
 function prSetRating(id, kind, key, n){
@@ -2372,8 +2372,6 @@ function docFrame(pages, title){
 function coachPlayerCard(g, x, fixed){
   const pid = fixed ? x.id+'-'+fixed : x.id;
   const open = openPlayers.has(pid), name = groupName(x), kind = fixed || prKind(x), r = name ? prRec(g, name, kind) : null;
-  const rows = WTP_KEYS.map(k=>`<div class="cp-row"><span class="cp-l" title="${esc(wtpDesc(k))}">${esc(wtpLabel(k))}</span>
-      <div class="std-rate">${[1,2,3,4,5].map(n=>`<button class="${r&&+r[k]===n?'sel':''}" onclick="prSetRating('${x.id}','${kind}','${k}',${n})">${n}</button>`).join('')}</div></div>`).join('');
   const side = plSide(x), tabs = [['bat','Batting', x.bat], ['bowl','Bowling', x.bowl], ['field','Fielding', true]];
   let sec = '';
   if(side==='field') sec = playerFieldingHtml(g, x);
@@ -2383,13 +2381,11 @@ function coachPlayerCard(g, x, fixed){
   const done = ['bat','bowl'].some(k=>prAny(name ? prRec(g, name, k) : null));
   return `<div class="player-card pl ${open?'open':''}" id="pc-${pid}">
     <button class="pc-toggle" aria-expanded="${open}" onclick="togglePlayer('${pid}')">
-      <span class="pl-head"><span data-live="plName" data-arg="${x.id}">${name?`<span class="pc-name">${esc(name)}</span>`:'<span class="pc-name placeholder">New player</span>'}</span>${(fixed ? prAny(r) : done)?' <span class="muted" style="font-size:12px">· rated</span>':''}</span>${chevron()}
+      <span class="pl-head"><span data-live="plName" data-arg="${x.id}">${name?`<span class="pc-name">${esc(name)}</span>`:'<span class="pc-name placeholder">New player</span>'}</span>${(fixed ? prAny(r) : done)?' <span class="muted" style="font-size:12px">· comment</span>':''}</span>${chevron()}
     </button>
     <div class="pc-body">
       ${fixed ? '' : `<div class="seg pl-tabs cp-seg"><button class="${kind==='bat'?'on':''}" onclick="prSetKind('${x.id}','bat')">Batting</button><button class="${kind==='bowl'?'on':''}" onclick="prSetKind('${x.id}','bowl')">Bowling</button></div>`}
       ${open ? reviewFrame(g, x, kind) : `<div class="cp-slot" data-x="${x.id}" data-k="${kind}"></div>`}
-      <div class="cp-rate-t">Rate ${esc(name||'this player')}</div>
-      ${rows}
       <label class="field-label">Comment (optional)</label>
       <textarea placeholder="Anything you want to add for ${esc(name||'this player')}…" oninput="prSetComment('${x.id}','${kind}',this.value)">${esc((r&&r.comment)||'')}</textarea>
       <div class="cp-actions"><button class="primary-btn" onclick="prDownload('${x.id}','${kind}')">Download PDF</button></div>
@@ -4878,14 +4874,8 @@ function rvAnSpells(g, a){
 }
 function rvPh(msg, tall){ return `<div class="rv-ph${tall?' tall':''}">${esc(msg)}</div>`; }
 function coachBlock(g, kind, name){
-  const r = prRec(g, name, kind); if(!prAny(r)) return '';
-  if(g._share){   // a player's own page: the five ratings are never shown, only the coach's comment when it has been included
-    const c0 = String(r.comment||'').trim(); if(!c0) return '';
-    return `<div class="rv-pad"><div class="cb"><div class="cb-t">Coach comment</div><div class="cb-c">${esc(c0).replace(/\n/g,'<br>')}</div></div></div>`;
-  }
-  const rows = WTP_KEYS.map(k=>{ const n = +r[k]||0; return `<div class="cb-row"><span>${esc(wtpLabel(k))}</span><span class="cb-dots">${[1,2,3,4,5].map(i=>`<i class="${i<=n?'on':''}"></i>`).join('')}</span><b>${n?n+' / 5':'–'}</b></div>`; }).join('');
-  const c = String(r.comment||'').trim();
-  return `<div class="rv-pad"><div class="cb"><div class="cb-t">Coach assessment</div>${rows}${c?`<div class="cb-c">${esc(c).replace(/\n/g,'<br>')}</div>`:''}</div></div>`;
+  const r = prRec(g, name, kind), c = r ? String(r.comment||'').trim() : ''; if(!c) return '';
+  return `<div class="rv-pad"><div class="cb"><div class="cb-t">Coach comment</div><div class="cb-c">${esc(c).replace(/\n/g,'<br>')}</div></div></div>`;
 }
 function rvShell(g, kind, name, sub, big, bigSub, body, foot){
   const prog = g._prog || progShort(S().programId), org = g._org || L('app.org') || 'Queensland Cricket';
