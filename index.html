@@ -1201,7 +1201,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v78';
+const APP_BUILD = 'v79';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2279,9 +2279,26 @@ function jumpTo(id){ const el = document.getElementById(id); if(el) window.scrol
 /* names of the other side's players, noted when a report is read: they are never shown for review */
 function addOppNames(g, names, ours){
   const mine = new Set((ours||[]).map(n=>pkey(n))); names = (names||[]).filter(n=>!mine.has(pkey(n))); g.oppNames = g.oppNames || []; (names||[]).forEach(n=>{ n = (n||'').trim(); if(n && !g.oppNames.some(x=>pkey(x)===pkey(n))) g.oppNames.push(n); }); }
+/* The other side, worked out from everything the game holds (not only what was stored at import, so older games are covered too):
+   the analyst's opposition batters and bowlers, the opposition rows of the scorecards, and who our players faced or bowled to.
+   Anyone listed on QLD's side is never treated as the opposition. */
+function oppSides(g){
+  const an = g.analyst || null, sc = g.scorecards || {}, opp = [...(g.oppNames||[])], ours = [];
+  const add = (arr, nm)=>{ nm = String(nm||'').trim(); if(nm) arr.push(nm); };
+  if(an){
+    (an.bat||[]).forEach(r=>{ add(ours, r.name); (r.vs||[]).forEach(v=>add(opp, v[0])); });
+    (an.bowl||[]).forEach(r=>{ add(ours, r.name); (r.vs||[]).forEach(v=>add(opp, v[0])); });
+    (an.oppBowl||[]).forEach(r=>add(opp, r.name)); (an.oppBat||[]).forEach(n=>add(opp, n));
+  }
+  ['o1','o2'].forEach(k=>((sc[k]||{}).bat||[]).forEach(r=>add(opp, r.name))); ['q1','q2'].forEach(k=>((sc[k]||{}).bowl||[]).forEach(r=>add(opp, r.name)));
+  ['q1','q2'].forEach(k=>((sc[k]||{}).bat||[]).forEach(r=>add(ours, r.name))); ['o1','o2'].forEach(k=>((sc[k]||{}).bowl||[]).forEach(r=>add(ours, r.name)));
+  return {opp, ours};
+}
 function isOppName(g, n){
-  if(!(g.oppNames||[]).some(x=>nmSame(x, n))) return false;
-  const an = g.analyst; if(an && [...(an.bat||[]), ...(an.bowl||[])].some(r=>nmSame(r.name, n))) return false;   // the analyst lists them on QLD's side, so they are ours
+  if(!n || !String(n).trim()) return false;
+  const {opp, ours} = oppSides(g);
+  if(!opp.some(x=>nmSame(x, n))) return false;
+  if(ours.some(x=>nmSame(x, n))) return false;   // listed on QLD's side, so ours
   return true;
 }
 function playerGroups(g){
@@ -3066,7 +3083,8 @@ function bbbHeaderMeta(text){
 
 /* ---- Fill a match from the PlayCricket ball-by-ball page ---- */
 let bbb = null;
-const isQldTeam = t=>/queensland|\bqld\b|bulls/i.test(t||'');
+const QLD_TEAM_RE = /queensland|\bqld\b|bulls|heat/i;
+const isQldTeam = t=>QLD_TEAM_RE.test(t||'');
 /* ============================= SCORECARD (the official record) =============================
    One innings of the PlayCricket Scorecard tab, copied as text (Ctrl+A, Ctrl+C). It fills the innings exactly:
    batters, bowlers, extras, total, fall of wickets and fielding. Its figures come first: the analyst report and
@@ -4088,7 +4106,7 @@ const encPts = a=>(a||[]).map(x=>x.join(',')).join(';');
 const decPts = s=>(s||'').split(';').filter(Boolean).map(x=>{ const [a,b,c] = x.split(','); return [+a, +b, c==='W'?'W':+c]; });
 /* keep only what the documents use, compact enough to save with the match */
 function anCompact(A){
-  const qld = A.teams.find(t=>/qld|queensland/i.test(t)) || A.teams[0] || '', opp = A.teams.find(t=>t!==qld) || '';
+  const qld = A.teams.find(t=>QLD_TEAM_RE.test(t)) || A.teams[0] || '', opp = A.teams.find(t=>t!==qld) || '';
   const tInn = (team, inn)=>A.innings.filter(i=>i.team===team).findIndex(i=>i.inn===inn)+1 || 1;
   const L = k=>A.lists[k] || [];
   const names = [...new Set([...A.bat.map(b=>b.name), ...A.bowl.map(b=>b.name), ...Object.keys(A.types)])];
@@ -4104,6 +4122,7 @@ function anCompact(A){
       let solo = 0; if(!b.notes['By innings']){ const cnt = {}; b.vs.forEach(v=>A.bat.filter(x=>x.team!==qld && x.name===v.batter).forEach(x=>{ cnt[x.inn] = (cnt[x.inn]||0)+v.b; })); solo = +(Object.entries(cnt).sort((a,c)=>c[1]-a[1])[0]||[0])[0]; }
       return {...b, team:undefined, solo, vs:b.vs.map(v=>[v.batter, v.b, v.r, v.w, v.sr]), lengths:b.lengths.map(l=>[l.len, l.pct, l.balls, l.econ, l.w, l.bdry]), pitch:encPts(b.pitch), wheels:b.wheels.map(w=>({hand:w.hand, shots:encPts(w.shots.filter(x=>x[2]!==0))}))}; }),
     oppBowl:A.bowl.filter(b=>b.team!==qld).map(b=>({name:b.name, type:b.type})),
+    oppBat:[...new Set(A.bat.filter(b=>b.team!==qld).map(b=>b.name))],
     manh:Object.fromEntries(A.innings.filter(i=>i.team!==qld && (A.manh||{})[i.inn]).map(i=>[tInn(i.team, i.inn), A.manh[i.inn].map(x=>x.join(',')).join(';')])),
     oppBnd:Object.fromEntries(A.innings.filter(i=>i.team!==qld).map(i=>{ const bs = A.bat.filter(b=>b.team===i.team && b.inn===i.inn); return [tInn(i.team, i.inn), bs.length ? [bs.reduce((m,b)=>m+b.f,0), bs.reduce((m,b)=>m+b.s,0)] : null]; }).filter(x=>x[1])),
     types:Object.fromEntries(Object.entries(A.types)), recs,
@@ -4294,7 +4313,7 @@ async function importAnalyst(file){
     if(!A.bat.length && !A.bowl.length) throw new Error('none');
     const again = !!g.analyst, problems = [];
     g.analyst = anCompact(A);
-    try{ const q = A.teams.find(t=>/qld|queensland/i.test(t)); if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name), [...A.bat, ...A.bowl].filter(x=>x.team===q).map(x=>x.name)); }catch(e){ console.warn(e); problems.push('opposition names: '+(e.message||e)); }
+    try{ const q = A.teams.find(t=>QLD_TEAM_RE.test(t)) || A.teams[0]; if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name), [...A.bat, ...A.bowl].filter(x=>x.team===q).map(x=>x.name)); }catch(e){ console.warn(e); problems.push('opposition names: '+(e.message||e)); }
     let done; try{ done = anApply(g); }catch(e){ console.warn(e); problems.push('figures: '+(e.message||e)); done = []; }
     try{ anFillFielding(g); }catch(e){ console.warn(e); problems.push('fielding: '+(e.message||e)); }
     g.anLog = {at:new Date().toISOString(), bat:A.bat.length, bowl:A.bowl.length, problems};
