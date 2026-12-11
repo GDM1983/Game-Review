@@ -1202,7 +1202,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v81';
+const APP_BUILD = 'v82';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4121,8 +4121,9 @@ function anStatusHtml(g){
   if(!an) return `<div class="an-status none">Analyst report: not added to this match yet. Add it with <b>Add match data</b> under Match info.${log && log.error ? ` <span class="bad">Last try: ${esc(log.error)}</span>` : ''}</div>`;
   const bw = (an.bat||[]).filter(x=>x.wheel && x.wheel.length).length, bp = (an.bowl||[]).filter(x=>x.pitch && x.pitch.length).length;
   const miss = playerGroups(g).map(x=>groupName(x)).filter(n=>n && !anRecs(g,'bat',n).length && !anRecs(g,'bowl',n).length);
+  const noMap = playerGroups(g).filter(x=>x.bowl).map(x=>groupName(x)).filter(n=>{ const r = anRecs(g,'bowl',n); return r.length && !r.some(x=>decPts(x.rec.pitch).length); });
   const bits = [`${plural((new Set((an.bat||[]).map(x=>x.name))).size,'batter')} (${bw} wagon wheel${bw===1?'':'s'})`, `${plural((new Set((an.bowl||[]).map(x=>x.name))).size,'bowler')} (${bp} pitch map${bp===1?'':'s'})`];
-  return `<div class="an-status ok">Analyst report added: ${bits.join(', ')}.${miss.length ? ` <span class="bad">Not found in the report: ${esc(miss.join(', '))}.</span>` : ''}${log && log.problems && log.problems.length ? ` <span class="bad">Problem while filling in: ${esc(log.problems.join('; '))}</span>` : ''}</div>`;
+  return `<div class="an-status ok">Analyst report added: ${bits.join(', ')}.${miss.length ? ` <span class="bad">Not found in the report: ${esc(miss.join(', '))}.</span>` : ''}${noMap.length ? ` <span class="bad">No pitch map was read for: ${esc(noMap.join(', '))}.</span>` : ''}${log && log.problems && log.problems.length ? ` <span class="bad">Problem while filling in: ${esc(log.problems.join('; '))}</span>` : ''}</div>`;
 }
 const encPts = a=>(a||[]).map(x=>x.join(',')).join(';');
 const decPts = s=>(s||'').split(';').filter(Boolean).map(x=>{ const [a,b,c] = x.split(','); return [+a, +b, c==='W'?'W':+c]; });
@@ -5104,11 +5105,14 @@ function bowlingDoc(g, name){
   const inns = rvBowlInns(g, name), played = inns.filter(i=>i.played), ar = anRecs(g, 'bowl', name), a = ar.length ? ar[0].rec : null;
   const lbl = n=>RV_INN(g, n), oppS = (typeof oppShort==='function' && oppShort(g)) || 'Opp';
   // the analyst's pitch map is one list for the match, in the order bowled: split it at his 1st innings balls
-  const pts = a ? decPts(a.pitch) : [];
+  // some reports give a bowler one card per innings: each card then carries that innings' own pitch map
+  const perInn = ar.length>1 && new Set(ar.map(x=>x.n)).size>1;
+  const pts = perInn ? ar.flatMap(x=>decPts(x.rec.pitch)) : a ? decPts(a.pitch) : [];
   let maps = {}, both = false;
   const byI = a && a.notes && a.notes['By innings'] ? [...String(a.notes['By innings']).matchAll(/\((\d+)(?:\.(\d))?\)/g)].map(m=>(+m[1])*6 + (+m[2]||0)) : [];
   const seq = byI.length>=2 ? (played.length===byI.length ? played : inns.length===byI.length ? inns : null) : null;
-  if(pts.length && seq){
+  if(perInn){ ar.forEach(x=>{ const pp = decPts(x.rec.pitch); if(pp.length) maps[x.n] = pp; }); }
+  else if(pts.length && seq){
     const tot = byI.reduce((m,x)=>m+x,0); let at = 0;
     seq.forEach((i,k)=>{ const n = tot===pts.length ? byI[k] : Math.round(pts.length*byI[k]/tot); maps[i.n] = pts.slice(at, k===seq.length-1 ? pts.length : at+n); at += n; });
   }
