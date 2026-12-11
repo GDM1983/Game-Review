@@ -252,6 +252,7 @@
   .tally.won{background:rgba(60,139,105,0.14);color:var(--green);}
   .tally.even{background:rgba(200,147,57,0.18);color:#8A6418;}
   .tally.lost{background:rgba(181,69,61,0.13);color:var(--red);}
+  .sess-score{display:flex;gap:4px;align-items:center;margin:4px 0 6px;} .sess-score input{min-width:0;flex:1 1 auto;padding:5px 6px;font-size:13px;} .sess-score input:last-child{flex:0 0 52px;text-align:center;} .sess-score .inn{flex:0 0 auto;white-space:nowrap;}
   .sess-slot{display:grid;grid-template-columns:auto minmax(0,1fr) minmax(0,.75fr) minmax(0,1.2fr);gap:4px;align-items:center;}
   .dt-line.dt-edit{grid-template-columns:34px minmax(0,1fr) 44px auto;column-gap:4px;align-items:center;}
   .sess-total input.dt-in{min-width:0;width:100%;border:1px solid transparent;background:transparent;border-radius:7px;padding:2px 4px;outline:none;box-shadow:none;}
@@ -1202,7 +1203,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v83';
+const APP_BUILD = 'v84';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1718,6 +1719,50 @@ function dtChanged(d, k, field){
   touchGame(g); render();
   if(id){ const el = document.getElementById(id); if(el){ el.focus(); } }
 }, 0); }
+
+/* ---- One box per session: the score at the close of the session ----
+   Type the scoreboard at Lunch, Tea or Stumps (2/118, and the overs if you have them) and that session is the score less what the
+   innings had before it. The innings follows on from the last session you filled in (or tap the chip to pick another). */
+let SC_SEL = {};
+function scBefore(g, k, key){
+  const inn = slotInnings(g), t = {w:0, r:0, b:0};
+  for(const kk of BRK_KEYS){ if(kk===key) break; g.sessions[kk].forEach(sl=>{ if(dtFilled(sl) && dtKeyOf(sl, inn)===k){ t.w += num(sl.wkts); t.r += num(sl.runs); t.b += oversToBalls(sl.overs); } }); }
+  return t;
+}
+function scInnFor(g, key){
+  if(SC_SEL[key]) return SC_SEL[key];
+  const inn = slotInnings(g), mine = g.sessions[key].filter(dtFilled);
+  if(mine.length) return dtKeyOf(mine[mine.length-1], inn);
+  const order = dtOrder(g); let prev = null;
+  for(const kk of BRK_KEYS){ if(kk===key) break; g.sessions[kk].forEach(sl=>{ if(dtFilled(sl)) prev = dtKeyOf(sl, inn); }); }
+  if(!prev) return order[0];
+  const t = scBefore(g, prev, key), closed = t.w>=10 || (g.dec && g.dec[prev]);
+  return closed ? (order[order.indexOf(prev)+1] || prev) : prev;
+}
+function scBox(g, key){
+  const k = scInnFor(g, key), inn = slotInnings(g), b = scBefore(g, k, key), here = g.sessions[key].filter(sl=>dtFilled(sl) && dtKeyOf(sl, inn)===k);
+  let w = b.w, r = b.r, bl = b.b; here.forEach(sl=>{ w += num(sl.wkts); r += num(sl.runs); bl += oversToBalls(sl.overs); });
+  const team = k[0]==='q' ? 'QLD' : oppShort(g), lab = `${team} ${k[1]==='2' ? '2nd' : '1st'}`;
+  return `<div class="sess-score"><button class="inn manual" onclick="scCycle('${key}')" title="Which innings this score is for. Tap to change." aria-label="Innings: ${esc(lab)}. Tap to change.">${esc(lab)}</button>
+    <input type="text" placeholder="Score" title="Score at the close of the session, e.g. 2/118" aria-label="Score at the close of the session, for example 2/118" value="${here.length ? `${w}/${r}` : ''}" onchange="scSet('${key}',this.value,'s')">
+    <input type="text" inputmode="decimal" placeholder="Ov" aria-label="Overs at the close" value="${here.length && bl ? ballsToOvers(bl) : ''}" onchange="scSet('${key}',this.value,'o')"></div>`;
+}
+function scCycle(key){ const g = G(), order = dtOrder(g), cur = scInnFor(g, key); SC_SEL[key] = order[(order.indexOf(cur)+1) % order.length]; render(); }
+function scSet(key, val, field){
+  const g = G(), k = scInnFor(g, key), inn = slotInnings(g), b = scBefore(g, k, key), slots = g.sessions[key];
+  let i = slots.findIndex(sl=>sl.role && dtKeyOf(sl, inn)===k); const cur = i>=0 ? slots[i] : null;
+  let T, ovT;
+  if(field==='s'){ T = brkParse(val); ovT = cur && has(cur.overs) ? ballsToOvers(b.b + oversToBalls(cur.overs)) : ''; }
+  else { ovT = val; T = cur && dtFilled(cur) ? {w:b.w + num(cur.wkts), r:b.r + num(cur.runs)} : null; if(!T){ toast('Type the score first, then the overs'); render(); return; } }
+  if(!T){ if(i>=0) slots[i] = blankSlot(); touchGame(g); render(); return; }
+  if(i<0) i = slots.findIndex(sl=>!dtFilled(sl)); if(i<0) i = 1;
+  let ovs = '';
+  if(has(ovT)) ovs = ballsToOvers(Math.max(0, oversToBalls(ovT) - b.b));
+  else { try{ const at = brkOversAt(g, k, T.w, T.r); if(at!=null) ovs = ballsToOvers(Math.max(0, at - b.b)); }catch(e){} }
+  slots[i] = Object.assign(blankSlot(), {role: k[0]==='q' ? 'bat' : 'bowl', inn: k[1], runs:String(Math.max(0, T.r - b.r)), wkts:String(Math.max(0, T.w - b.w)), overs: ovs});
+  if(i===1 && !dtFilled(slots[0])){ slots[0] = slots[1]; slots[1] = blankSlot(); }
+  touchGame(g); render();
+}
 function md_sessionPanel(g){
   const open = !!view.sessOpen;
   const innMap = slotInnings(g);
@@ -1738,13 +1783,13 @@ function md_sessionPanel(g){
         <div></div>${DAYS.map(d=>`<div class="sess-dayhead">Day ${d}</div>`).join('')}
         ${SESSIONS.map(n=>`<div class="sess-label">Session ${n}</div>${DAYS.map(d=>{ const key=`d${d}s${n}`, res=(g.sessionResults||{})[key]||''; return `<div class="sess-cell" id="cell-${key}" data-res="${res}">
           <button class="sr-dot" onclick="cycleSessResult('${key}')" title="Session result: tap for won, again for even, again for lost" aria-label="Session result: ${res||'not set'}"></button>
-          ${slot(key,0)}${slot(key,1)}</div>`; }).join('')}`).join('')}
+          ${scBox(g,key)}${slot(key,0)}${slot(key,1)}</div>`; }).join('')}`).join('')}
         <div class="sess-label">Day total</div>${DAYS.map(d=>`<div class="sess-total" data-live="dayTotal" data-arg="${d}">${dayTotalInner(d)}</div>`).join('')}
       </div></div>
     </div>
   </div>`;
 }
-function openMatch(id, tab){ DT_SEL = {}; view = resetView('match'); view.gameId=id;
+function openMatch(id, tab){ DT_SEL = {}; SC_SEL = {}; view = resetView('match'); view.gameId=id;
   { const g0 = (S()&&S().games||[]).find(x=>x.id===id); if(g0 && (g0.bbb || g0.analyst)){ try{ if(g0.analyst) anRepairNotes(g0.analyst); const a = (g0.analyst ? anDedupeSolo(g0) : false) | bbbRefile(g0); if(autoDismissals(g0) || a) touchGame(g0); }catch(e){} } } view.tab=tab||'summary'; openPlayers.clear(); render(); window.scrollTo(0,0); }
 function setTab(t){ view.tab = t; view.addingMetric=false; render(); }
 function setSTab(t){ view.stab = t; view.player = null; render(); }
