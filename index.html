@@ -748,6 +748,7 @@ function normGame(g){
   const bs = blankSessions(); g.sessions = g.sessions||{};
   Object.keys(bs).forEach(k=>{ const cur = Array.isArray(g.sessions[k]) ? g.sessions[k] : []; g.sessions[k] = [0,1].map(i=>Object.assign(blankSlot(), cur[i]||{})); });
   g.wtp = g.wtp || {};
+  try{ if(g.analyst && g.analyst.surge && g.t20 && fmtOf(g)==='t20') ['bat','bowl'].forEach(sd=>{ const st = g.analyst.surge[sd], x = g.t20[sd]; if(x && (x.surge==='' || x.surge==null) && st>=FORMATS.t20.surgeFrom && st<20) x.surge = String(st); }); }catch(e){}   // games imported earlier pick up the surge the analyst report held
   WTP_KEYS.forEach(k=>{ g.wtp[k] = Object.assign({rating:0,comments:''}, g.wtp[k]||{}); });
   if(g.wtp.overall===undefined) g.wtp.overall='';
   g.batters = (g.batters||[]).map(x=>moveDots(Object.assign(newBatter(), x)));
@@ -1201,7 +1202,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v79';
+const APP_BUILD = 'v80';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -3957,8 +3958,10 @@ async function readAnalystPdf(pdf, OPS, onPage){
     const heads = [];
     L.forEach((l,i)=>{
       let m; const c0 = l.cells[0] || {x:0, s:''};
-      if((m = l.text.match(/^(.+?) -- batting \| bowling by phase$/))) surgeTeam = m[1];
-      if(surgeTeam && (m = l.text.match(/Power Surge \(bat ov (\d+)-\s*\d+ \| bowl ov (\d+)-/))){ (A.surge = A.surge || {})[surgeTeam] = {bat:+m[1], bowl:+m[2]}; }
+      if((m = l.text.match(/^(.+?) -- batting\b.*bowling by phase\s*$/i))) surgeTeam = m[1];
+      if(surgeTeam && /Power Surge\s*\(/i.test(l.text)){      // each side read on its own: a side that did not take the surge must not hide the other's
+        const sb = l.text.match(/bat ov\s*(\d+)\s*-/i), sw = l.text.match(/bowl ov\s*(\d+)\s*-/i);
+        if(sb || sw) (A.surge = A.surge || {})[surgeTeam] = {bat: sb ? +sb[1] : null, bowl: sw ? +sw[1] : null}; }
       if((m = l.text.match(/^(.+?) \| (?:(?:inns (\d)|(\d)(?:st|nd|rd|th) inns) · )?#(\d+) · (Right|Left)-hand(?: · .*)?$/))){ const ti = (A.innings.find(x=>x.team===team) || {}).inn; heads.push({kind:'bat', i, y:l.y, box:l.box, team, name:m[1], inn:+m[2] || +m[3] || ti || 1, pos:+m[4], hand:m[5][0]}); inPlayer = true; return; }
       if(l.cells.length===2 && L[i+1] && /^[\d.]+(?: ov| of \d+ overs?) · \d+-?\d+ · econ/.test(L[i+1].text)){ heads.push({kind:'bowl', i, y:l.y, box:l.box, team, name:l.cells[0].s, type:l.cells[1].s}); inPlayer = true; return; }
       if(/^\d+\. /.test(l.text)){ sub = ''; inPlayer = false; rec = null; field = null; return; }
