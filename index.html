@@ -1203,7 +1203,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v85';
+const APP_BUILD = 'v86';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4565,7 +4565,11 @@ function readAnalystExtract(files){
       const last = A.innings[A.innings.length-1], wonChasing = last && last.team===TM[win];
       let by = ''; if(wonChasing) by = `${Math.max(1, 10-(+last.score.split('/')[1]))} wickets`; else if(tr(lost).length && sum(TM[win])>sum(lost)) by = `${sum(TM[win])-sum(lost)} runs`;
       A.result = by ? `${TM[win]} won by ${by}` : `${TM[win]} won`; }
-    else if(tie) A.result = 'Match tied'; else if(draw) A.result = 'Match drawn'; }
+    else if(tie) A.result = 'Match tied'; else if(draw) A.result = 'Match drawn';
+    else if(A.innings.length===2 && ['1','7'].includes(M.match_length_id)){   // no result coded: a finished one-innings-each game gives its own
+      const [i1, i2] = A.innings, r1 = +i1.score.split('/')[0], r2 = +i2.score.split('/')[0], w2 = +i2.score.split('/')[1], lim = M.match_length_id==='7' ? 120 : 300;
+      const done = w2>=10 || D.filter(d=>+d.match_innings===2 && legal(d)).length>=lim;
+      if(r2>r1) A.result = `${i2.team} won by ${10-w2} wickets`; else if(done) A.result = r2===r1 ? 'Match tied' : `${i1.team} won by ${r1-r2} runs`; } }
   // batters
   const hand = id=>(P[id]||{}).batting_hand_id==='2' ? 'L' : 'R';
   const shotC = d=>CRED(d) || (OUT(d) && d.batter_out_id===d.striker_id) ? 'W' : d.reached_boundary==='Y' ? (f(d.bat_score)>=6 ? 6 : 4) : f(d.bat_score)>0 ? 1 : 0;
@@ -4622,6 +4626,11 @@ function readAnalystExtract(files){
   { const out = [], seen = {}; T('battingpartnershipinnings').forEach(r=>{ if(TM[r.team_id]!==qld) return; const sk = r.match_innings_id_when_team_batted+'|'+r.partnership_wicket; if(seen[sk]) return; seen[sk] = 1; const runs = f(r.batter_a_score_plus_extras)+f(r.batter_b_score_plus_extras);
       out.push([+r.match_innings_id_when_team_batted, +r.partnership_wicket, `Inns ${r.match_innings_id_when_team_batted}: ${(P[r.batter_a_id]||{}).name||''} & ${(P[r.batter_b_id]||{}).name||''}: ${runs} for the ${axOrd(+r.partnership_wicket)} wicket`]); });
     A.lists[`${qld}|Partnerships`] = out.sort((a,b)=>a[0]-b[0] || a[1]-b[1]).map(x=>x[2]); }
+  // T20 Power Surge: the over the batting side took it, shown by the fielding limit dropping to 2 outside the circle after the power play
+  if(M.match_length_id==='7'){ const sg = {}; A.teams.forEach(t=>{ sg[t] = {bat:null, bowl:null}; });
+    innNos.forEach(inn=>{ const ds = D.filter(d=>+d.match_innings===inn && +d.over>=FORMATS.t20.surgeFrom && +d.over<20 && d.power_play!=='1' && d.maximum_outfielders!=='' && +d.maximum_outfielders<=2); if(!ds.length) return;
+      const st = Math.min(...ds.map(d=>+d.over)), bt = TM[ds[0].team_batting_id], bl = TM[ds[0].team_bowling_id]; if(sg[bt]) sg[bt].bat = st; if(sg[bl]) sg[bl].bowl = st; });
+    A.surge = sg; }
   return A;
 }
 /* a .zip of the export, read in the browser (stored or deflated entries) */
