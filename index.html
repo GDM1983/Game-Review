@@ -1203,7 +1203,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v88';
+const APP_BUILD = 'v89';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4546,7 +4546,7 @@ function readAnalystExtract(files){
   const OUT = d=>{ const h = +d.how_out_id; return !!d.batter_out_id && ((h>=4 && h<=12) || h===14); }, CRED = d=>OUT(d) && +d.how_out_id>=4 && +d.how_out_id<=8;
   const ext = d=>f(d.wide_runs)+f(d.noball_runs)+f(d.bye_runs)+f(d.legbye_runs)+f(d.penalty_runs), tot = d=>f(d.bat_score)+ext(d), conc = d=>f(d.bat_score)+f(d.wide_runs)+f(d.noball_runs), legal = d=>d.legal_ball==='1' || d.legal_ball==='Y';
   D.forEach((d, i)=>{ d._i = i; });
-  const A = {teams:[], innings:[], bat:[], bowl:[], types:{}, lists:{}, recs:{}, fielding:{}, manh:{}, surge:{}, extract:true};
+  const A = {teams:[], innings:[], bat:[], bowl:[], types:{}, lists:{}, recs:{}, fielding:{}, manh:{}, surge:{}, extract:true}, partialInn = new Set();
   [M.team_a_id, M.team_b_id].forEach(id=>{ if(TM[id]) A.teams.push(TM[id]); });
   const innNos = [...new Set(D.map(d=>+d.match_innings))].filter(x=>x>0).sort((a,b)=>a-b);
   const tmOf = inn=>TM[(D.find(d=>+d.match_innings===inn)||{}).team_batting_id] || '';
@@ -4554,6 +4554,7 @@ function readAnalystExtract(files){
     const lim = M.match_length_id==='7' ? 120 : M.match_length_id==='1' ? 300 : 0, first = A.innings[0] && inn!==innNos[0] ? +A.innings[0].score.split('/')[0] : null;
     // an innings the analyst only coded part of (not all out, not the full overs, no target reached) is not the real score
     const partial = !!lim && w<10 && b<lim && !(first!==null && r>first);
+    if(partial) partialInn.add(inn);
     A.innings.push({inn, score:`${r}/${w}`, team:tmOf(inn), overs:axOvers(b), partial});
     // over by over, for the opposition's pace of scoring
     const ov = {}; ds.forEach(d=>{ const o = +d.over; (ov[o] = ov[o] || [o, 0, 0]); ov[o][1] += tot(d); if(OUT(d)) ov[o][2]++; });
@@ -4604,7 +4605,7 @@ function readAnalystExtract(files){
     const lb = ds.filter(legal).length, rn = ds.reduce((m,d)=>m+conc(d),0), wk = ds.filter(d=>CRED(d)).length;
     const ovs = {}; ds.forEach(d=>{ (ovs[d.over] = ovs[d.over] || []).push(d); });
     const mdn = Object.values(ovs).filter(o=>o.filter(legal).length>=6 && o.every(d=>f(d.bat_score)+f(d.wide_runs)+f(d.noball_runs)===0)).length;
-    rec.parts.push({inn, lb, rn, wk, ds}); rec.balls += lb; rec.runs += rn; rec.w += wk; rec.m += mdn; rec.dots += f(r.bowler_dots); rec.fb += f(r.bowler_balls); rec.ds.push(...ds);
+    rec.parts.push({inn, lb, rn, wk, ds}); if(partialInn.has(inn)) rec.partial = true; rec.balls += lb; rec.runs += rn; rec.w += wk; rec.m += mdn; rec.dots += f(r.bowler_dots); rec.fb += f(r.bowler_balls); rec.ds.push(...ds);
     rec.wd += ds.reduce((m,d)=>m+f(d.wide_runs),0); rec.nb += ds.reduce((m,d)=>m+(f(d.noball_runs)?1:0),0); });
   Object.values(bw).forEach(rec=>{ const pid = rec.pid, kind = kindOf(pid); A.types[pn(pid)] = kind;
     const parts = rec.parts.sort((a,b)=>a.inn-b.inn);
@@ -4616,15 +4617,15 @@ function readAnalystExtract(files){
     const px = d=>Math.max(2, Math.min(98, Math.round(50 - f(d.pitch_line_unmirrored)/15.2)));
     const pitch = rec.ds.filter(d=>d.pitch_length!=='' && (f(d.pitch_length) || f(d.pitch_line))).map(d=>[px(d), axLenY(f(d.pitch_length), kind), CRED(d) ? 'W' : f(d.bat_score)>0 ? (d.reached_boundary==='Y' ? 4 : 1) : 0]);
     const wheels = ['R','L'].map(h=>({hand:h, shots:rec.ds.filter(d=>(d.striker_hand_id==='2' ? 'L' : 'R')===h && (f(d.bat_score)>0 || OUT(d)) && f(d.hit_to_length)>0).map(d=>[angle(d, h), Math.max(1, Math.min(100, Math.round(f(d.hit_to_length)))), shotC(d)])})).filter(w=>w.shots.length);
-    A.bowl.push({team:rec.team, name:pn(pid), type:typeText(pid), overs:axOvers(rec.balls), w:rec.w, r:rec.runs, econ:rec.balls ? String(Math.round(rec.runs/rec.balls*600)/100) : '', dot:rec.fb ? String(Math.round(rec.dots/rec.fb*1000)/10) : '', bdry:'', m:rec.m, wd:rec.wd, nb:rec.nb,
+    A.bowl.push({team:rec.team, partial:!!rec.partial, name:pn(pid), type:typeText(pid), overs:axOvers(rec.balls), w:rec.w, r:rec.runs, econ:rec.balls ? String(Math.round(rec.runs/rec.balls*600)/100) : '', dot:rec.fb ? String(Math.round(rec.dots/rec.fb*1000)/10) : '', bdry:'', m:rec.m, wd:rec.wd, nb:rec.nb,
       lengths:[], notes:{'By innings':parts.map(p=>`inns ${p.inn}: ${p.wk}-${p.rn} (${axOvers(p.lb)})`).join(' · '), Spells:spellTxt.join(' · ')},
       vs:Object.values(bv).sort((a,b)=>b.b-a.b), pitch, wheels}); });
   // fielding: catches, drops, run-outs and stumpings, keeper; for each side
   const fl = {}, FD = T('deliveryfielders'), dById = {}; D.forEach(d=>{ dById[d.match_id+'|'+d.team_innings+'|'+d.over+'|'+d.ball_in_over] = d; });
   A.teams.forEach(t=>{ fl[t] = {catches:{}, ro:0, st:0, lapses:[], keepers:{}}; });
-  D.forEach(d=>{ const t = TM[d.team_bowling_id]; if(!t || !fl[t]) return; if(d.keeper_id) fl[t].keepers[d.keeper_id] = (fl[t].keepers[d.keeper_id]||0)+1; if(OUT(d)){ if(+d.how_out_id===9) fl[t].ro++; if(+d.how_out_id===8) fl[t].st++; } });
+  D.forEach(d=>{ if(partialInn.has(+d.match_innings)) return; const t = TM[d.team_bowling_id]; if(!t || !fl[t]) return; if(d.keeper_id) fl[t].keepers[d.keeper_id] = (fl[t].keepers[d.keeper_id]||0)+1; if(OUT(d)){ if(+d.how_out_id===9) fl[t].ro++; if(+d.how_out_id===8) fl[t].st++; } });
   FD.forEach(r=>{ const d = D.find(x=>x.match_id===r.match_id && x.team_innings===r.team_innings && x.over===r.over && x.ball_in_over===r.ball_in_over && x.team_batting_id===r.team_batting_id) || D.find(x=>x.transaction_id===r.delivery_id_within_innings && x.team_batting_id===r.team_batting_id);
-    if(!d) return; const t = TM[d.team_bowling_id]; if(!t || !fl[t]) return; const nm = (P[r.fielder_id]||{}).name || '';
+    if(!d || partialInn.has(+d.match_innings)) return; const t = TM[d.team_bowling_id]; if(!t || !fl[t]) return; const nm = (P[r.fielder_id]||{}).name || '';
     if(r.fielder_catch==='Y' && OUT(d)) fl[t].catches[nm] = (fl[t].catches[nm]||0)+1;
     if(r.fielder_dropped_catch==='Y') fl[t].lapses.push(`Inns ${d.match_innings}: dropped catch by ${nm} -- over ${d.over}.${d.ball_in_over}`); });
   A.teams.forEach(t=>{ const x = fl[t], cs = Object.entries(x.catches).sort((a,b)=>b[1]-a[1]), n = cs.reduce((m,c)=>m+c[1],0), kp = Object.entries(x.keepers).sort((a,b)=>b[1]-a[1])[0];
@@ -4901,7 +4902,8 @@ function anApply(g){
   });
   // bowlers: figures for each innings from "By innings: inns 2: 2-47 (15) · inns 4: 3-33 (13)", keyed on the overs box
   let nw = 0;
-  an.bowl.forEach(b=>{ let p = find('bowlers', b.name);
+  an.bowl.forEach(b=>{ if(b.partial) return;   // only part of his innings was coded: his figures come from the scorecard or ball by ball
+    let p = find('bowlers', b.name);
     if(!p){ p = newBowler(); p.name = b.name; g.bowlers.push(p); }
     const parts = [...(b.notes['By innings']||'').matchAll(/inns (\d+): (\d+)-(\d+) \(([\d.]+)\)/g)].map(m=>({inn:+m[1], w:m[2], r:m[3], o:m[4]}));
     if(!parts.length){ const opp = an.innings.filter(i=>!i.qld); parts.push({inn:anSoloInnings(g, b, opp), w:String(b.w), r:String(b.r), o:b.overs, single:true}); }
@@ -5365,7 +5367,7 @@ function bowlingDoc(g, name){
       bd: bs.every(x=>x!=null) ? bs.reduce((m,x)=>m+x,0) : null, wd: played.every(i=>i.wd!=null) ? played.reduce((m,i)=>m+i.wd,0) : null, nb: played.reduce((m,i)=>m+(i.nb||0),0)}, 'rv-tot')); }
   const table = rvTable(['','Overs','Mdns','Runs','Wkts','Econ','Dot %','Bdries','Wd/NB'], rows);
   // pitch maps
-  const mapCard = (t, ps)=> rvCardBox(t, `${ps.length} balls`, `<div class="rv-c">${rvPitchSvg(ps)}</div>${rvLengths(ps)}`);
+  const mapCard = (t, ps)=> rvCardBox(t, `${ps.length} balls${a && a.partial ? ' · part of the innings' : ''}`, `<div class="rv-c">${rvPitchSvg(ps)}</div>${rvLengths(ps)}`);
   const mapCards = both ? [mapCard('Pitch map · both innings', pts).replace('rv-card"', 'rv-card wide"')]
     : inns.map(i=>{ const t = `Pitch map · ${lbl(i.n)}`;
       if(!i.played && !maps[i.n]) return rvCardBox(t, '', rvPh(i.sc ? 'Did not bowl' : 'Not entered yet', 'map'));
