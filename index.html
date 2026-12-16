@@ -1203,7 +1203,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v89';
+const APP_BUILD = 'v90';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4516,21 +4516,16 @@ function readAnalystHtml(text){
    so everything after it (anCompact, anApply, the documents) is unchanged. The ball by ball table is what the
    wagon wheels, pitch maps, matchups and spells are built from, and the figures come out the same as the report's. */
 const AX_NEED = ['deliveries','players','teams','matches','venues','playerinnings','battingpartnershipinnings','deliveryfielders','lookups'];
-/* where a ball pitched (metres from the batter's stumps) → the report's pitch-map scale, band by band:
-   yorker, full, good, back of length, short, bouncer. Spin is bowled shorter of the stumps, so its bands sit closer. */
-const AX_LEN_M = {pace:[0, 2, 5, 7, 8.5, 10], spin:[0, 1.6, 4, 5.6, 6.8, 8]};
+/* where a ball pitched (metres from the batter's stumps) → the report's pitch-map scale. The report's own bands are
+   yorker under 2 m, full to 4 m, good to 5.4 m, back of length to 6.9 m, short to 8 m, bouncer beyond, and its map is drawn
+   to scale with 10 m (half way) at 90, so the scale is simply 8.95 per metre for pace and spin alike. */
+const AX_PER_M = 8.95;
 function axTsv(text){
   const lines = String(text||'').replace(/^﻿/,'').split(/\r?\n/), head = (lines.shift()||'').split('\t'), out = [];
   for(const ln of lines){ if(!ln) continue; const c = ln.split('\t'), r = {}; for(let i=0; i<head.length; i++) r[head[i]] = c[i]===undefined ? '' : c[i]; out.push(r); }
   return out;
 }
-function axLenY(mm, kind){
-  const e = AX_LEN_M[kind==='spin' ? 'spin' : 'pace'], m = Math.max(0, mm/1000);
-  const edges = RV_LEN.map(x=>x[0]).concat([90]);   // 0, 18, 35.5, 48.5, 61.5, 71.5, 90
-  for(let i=0; i<6; i++){ const hi = i<5 ? e[i+1] : e[5] + (e[5]-e[4]) * (90-71.5)/(71.5-61.5);
-    if(m < hi || i===5) return Math.min(90, Math.round((edges[i] + (m-e[i])/(hi-e[i])*(edges[i+1]-edges[i]))*10)/10); }
-  return 90;
-}
+function axLenY(mm){ return Math.min(90, Math.round(Math.max(0, mm/1000)*AX_PER_M*10)/10); }
 function axOrd(n){ const s = ['th','st','nd','rd'], v = n%100; return n + (s[(v-20)%10] || s[v] || s[0]); }
 function axOvers(balls){ return balls%6 ? `${Math.floor(balls/6)}.${balls%6}` : String(balls/6); }
 function readAnalystExtract(files){
@@ -4582,7 +4577,7 @@ function readAnalystExtract(files){
   const hand = id=>(P[id]||{}).batting_hand_id==='2' ? 'L' : 'R';
   const shotC = d=>CRED(d) || (OUT(d) && d.batter_out_id===d.striker_id) ? 'W' : d.reached_boundary==='Y' ? (f(d.bat_score)>=6 ? 6 : 4) : f(d.bat_score)>0 ? 1 : 0;
   const angle = (d, hd)=>{ let a = -90 - f(d.hit_to_angle); if(hd==='L') a = 180 - a; a = ((a+180)%360+360)%360-180; return Math.round(a); };
-  const lenWord = d=>{ const y = axLenY(f(d.pitch_length), kindOf(d.bowler_id)); const b = RV_LEN.find(x=>y>=x[0] && y<x[1]) || RV_LEN[0]; return b[2].toLowerCase(); };
+  const lenWord = d=>{ const y = axLenY(f(d.pitch_length)); const b = RV_LEN.find(x=>y>=x[0] && y<x[1]) || RV_LEN[0]; return b[2].toLowerCase(); };
   const lineWord = d=>{ const x = f(d.pitch_line); return Math.abs(x)<=115 ? 'on the stumps' : x>0 ? (x>400 ? 'wide outside off' : 'outside off') : 'on leg'; };
   const dismissal = (pl, innNo)=>{ const d = D.find(x=>+x.match_innings===innNo && x.batter_out_id===pl && OUT(x)); if(!d) return '';
     const h = +d.how_out_id, how = {4:'Bowled',5:'Caught',6:'LBW',7:'Hit wicket',8:'Stumped',9:'Run out'}[h] || LK['2806:'+h] || 'Out';
@@ -4615,7 +4610,7 @@ function readAnalystExtract(files){
     const bv = {}; rec.ds.forEach(d=>{ const k = d.striker_id, x = bv[k] = bv[k] || {batter:pn(k), b:0, r:0, w:0, sr:''}; x.r += f(d.bat_score); if(!f(d.wide_runs)) x.b++; if(CRED(d) && d.batter_out_id===k) x.w++; });
     Object.values(bv).forEach(x=>{ x.sr = x.b ? String(Math.round(x.r/x.b*1000)/10) : ''; });
     const px = d=>Math.max(2, Math.min(98, Math.round(50 - f(d.pitch_line_unmirrored)/15.2)));
-    const pitch = rec.ds.filter(d=>d.pitch_length!=='' && (f(d.pitch_length) || f(d.pitch_line))).map(d=>[px(d), axLenY(f(d.pitch_length), kind), CRED(d) ? 'W' : f(d.bat_score)>0 ? (d.reached_boundary==='Y' ? 4 : 1) : 0]);
+    const pitch = rec.ds.filter(d=>d.pitch_length!=='' && (f(d.pitch_length) || f(d.pitch_line))).map(d=>[px(d), axLenY(f(d.pitch_length)), CRED(d) ? 'W' : f(d.bat_score)>0 ? (d.reached_boundary==='Y' ? 4 : 1) : 0]);
     const wheels = ['R','L'].map(h=>({hand:h, shots:rec.ds.filter(d=>(d.striker_hand_id==='2' ? 'L' : 'R')===h && (f(d.bat_score)>0 || OUT(d)) && f(d.hit_to_length)>0).map(d=>[angle(d, h), Math.max(1, Math.min(100, Math.round(f(d.hit_to_length)))), shotC(d)])})).filter(w=>w.shots.length);
     A.bowl.push({team:rec.team, partial:!!rec.partial, name:pn(pid), type:typeText(pid), overs:axOvers(rec.balls), w:rec.w, r:rec.runs, econ:rec.balls ? String(Math.round(rec.runs/rec.balls*600)/100) : '', dot:rec.fb ? String(Math.round(rec.dots/rec.fb*1000)/10) : '', bdry:'', m:rec.m, wd:rec.wd, nb:rec.nb,
       lengths:[], notes:{'By innings':parts.map(p=>`inns ${p.inn}: ${p.wk}-${p.rn} (${axOvers(p.lb)})`).join(' · '), Spells:spellTxt.join(' · ')},
