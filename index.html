@@ -1021,11 +1021,15 @@ function md_innScore(g, k){
   if(x && x.n) return `${x.w}/${x.r}${dec}`;
   return (g.scores && g.scores[k]) || '';
 }
+function anInnOvers(g, k){   // the overs the analyst recorded for this innings (not when it only coded part of it)
+  const n = +k[1], q = k[0]==='q', i = ((g.analyst||{}).innings||[]).find(x=>!!x.qld===q && x.n===n);
+  return i && !i.partial && i.overs ? String(i.overs) : ''; }
 function md_innOvers(g, k){
   const sc = (g.scorecards||{})[k]; if(sc && sc.overs) return sc.overs;   // the scorecard's overs
   const rec = (g.bbb||{})[{q1:'bat1', o1:'bowl1', q2:'bat2', o2:'bowl2'}[k]];   // the whole innings, when it was pasted
   if(rec){ const n = bbbBalls(rec).filter(x=>!x.wd && !x.nb).length; if(n) return ballsToOvers(n); }
-  const x = sessTotals(g)[k]; return x && x.n && x.b ? ballsToOvers(x.b) : ''; }
+  const x = sessTotals(g)[k]; if(x && x.n && x.b) return ballsToOvers(x.b);
+  return anInnOvers(g, k); }
 function md_scoresLine(g){ return {q:[innScore(g,'q1'),innScore(g,'q2')].filter(Boolean).join(' & '), o:[innScore(g,'o1'),innScore(g,'o2')].filter(Boolean).join(' & ')}; }
 function md_innScoresInner(){
   const g = G(), o = g.opponent || 'Opponent', t = sessTotals(g);
@@ -1203,7 +1207,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v91';
+const APP_BUILD = 'v92';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1291,6 +1295,7 @@ function lo_innScore(g, k){
   const t = sideTotal(g, k==='q1'?'bat':'bowl'); return t.n ? `${t.w}/${t.r}` : '';
 }
 function lo_innOvers(g, k){ if(k!=='q1' && k!=='o1') return ''; const sc = (g.scorecards||{})[k]; if(sc && sc.overs) return String(sc.overs);
+  const ao = anInnOvers(g, k); if(ao) return ao;   // the analyst's own overs for the innings
   const t = sideTotal(g, k==='q1'?'bat':'bowl'); if(!(t.n && t.b)) return '';
   const rec = g.scores && g.scores[k], m = String(rec||'').match(/^(\d+)\/(\d+)/); if(m && (+m[2] !== t.r || +m[1] !== t.w)) return '';   // overs from partial figures would not match the recorded score
   return ballsToOvers(t.b); }
