@@ -1203,7 +1203,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v84';
+const APP_BUILD = 'v85';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2164,6 +2164,7 @@ function matchInfoInner(g){
       <button class="ghost-btn" onclick="openScorecardFill()">Scorecard</button>
       <button class="ghost-btn" onclick="openFill()">Ball by ball</button>
       <button class="ghost-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Analyst report'}</button>
+      <button class="ghost-btn" onclick="openAnalystFolder()" title="The analyst program's own export folder (Reference, Matches, Export, Stats Analysis Files)">Analyst export</button>
     </div></details>`;
 }
 function tabSummaryOld(g){
@@ -2195,6 +2196,7 @@ function tabSummaryOld(g){
       <button class="ghost-btn" onclick="openScorecardFill()">Scorecard</button>
       <button class="ghost-btn" onclick="openFill()">Ball by ball</button>
       <button class="ghost-btn" onclick="openAnalyst()">${g.analyst?'Replace analyst report':'Analyst report'}</button>
+      <button class="ghost-btn" onclick="openAnalystFolder()" title="The analyst program's own export folder (Reference, Matches, Export, Stats Analysis Files)">Analyst export</button>
     </div></details>
   </div>
 
@@ -4338,6 +4340,7 @@ function openAddData(){
       <div class="modal-body">
         <p class="muted" style="margin:0 0 10px">Paste a scorecard page or a ball by ball page, or choose a file (scorecard PDF, analyst report PDF or web page). It works out which it is.</p>
         <div class="sc-src"><label class="ghost-btn" style="cursor:pointer;">Choose a file<input type="file" accept="application/pdf,.pdf,text/html,.html,.htm" style="display:none" onchange="adFile(this.files[0])"></label></div>
+        <div class="sc-src" style="margin-top:6px"><label class="ghost-btn" style="cursor:pointer;" onclick="event.preventDefault();openAnalystFolder()">Analyst export folder</label> <label class="ghost-btn" style="cursor:pointer;" onclick="event.preventDefault();openAnalystZip()">Analyst export zip</label></div>
         <textarea id="ad-text" class="bbb-text" aria-label="Pasted page" placeholder="Paste here" oninput="adText(this.value)"></textarea>
         <div id="ad-msg" class="bbb-warn" style="display:none"></div>
       </div>
@@ -4379,11 +4382,12 @@ function openAnalyst(){
   inp.onchange = ()=>{ const f = inp.files[0]; if(f) importAnalyst(f); };
   inp.click();
 }
-async function importAnalyst(file){
+async function importAnalyst(file, ready){
   const g = G(); toast('Reading the analyst report…');
   try{
-    let A;
-    if(/\.html?$/i.test(file.name||'') || /html/.test(file.type||'')) A = readAnalystHtml(await file.text());
+    let A = ready;
+    if(A){}
+    else if(/\.html?$/i.test(file.name||'') || /html/.test(file.type||'')) A = readAnalystHtml(await file.text());
     else { const lib = await loadPdfJs();
       const pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise;
       A = await readAnalystPdf(pdf, lib.OPS, (i,n)=>{ if(i%10===0) toast(`Reading page ${i} of ${n}…`); }); }
@@ -4504,6 +4508,159 @@ function readAnalystHtml(text){
     }
   }
   return A;
+}
+
+/* ============================= CRICKET ANALYST EXTRACT =============================
+   The analyst program's own "Stats Analysis (Consolidated)" export (Reference > Matches > Export): a folder of
+   tab-separated tables. Read here into the same record the report readers give (readAnalystPdf / readAnalystHtml),
+   so everything after it (anCompact, anApply, the documents) is unchanged. The ball by ball table is what the
+   wagon wheels, pitch maps, matchups and spells are built from, and the figures come out the same as the report's. */
+const AX_NEED = ['deliveries','players','teams','matches','venues','playerinnings','battingpartnershipinnings','deliveryfielders','lookups'];
+/* where a ball pitched (metres from the batter's stumps) → the report's pitch-map scale, band by band:
+   yorker, full, good, back of length, short, bouncer. Spin is bowled shorter of the stumps, so its bands sit closer. */
+const AX_LEN_M = {pace:[0, 2, 5, 7, 8.5, 10], spin:[0, 1.6, 4, 5.6, 6.8, 8]};
+function axTsv(text){
+  const lines = String(text||'').replace(/^﻿/,'').split(/\r?\n/), head = (lines.shift()||'').split('\t'), out = [];
+  for(const ln of lines){ if(!ln) continue; const c = ln.split('\t'), r = {}; for(let i=0; i<head.length; i++) r[head[i]] = c[i]===undefined ? '' : c[i]; out.push(r); }
+  return out;
+}
+function axLenY(mm, kind){
+  const e = AX_LEN_M[kind==='spin' ? 'spin' : 'pace'], m = Math.max(0, mm/1000);
+  const edges = RV_LEN.map(x=>x[0]).concat([90]);   // 0, 18, 35.5, 48.5, 61.5, 71.5, 90
+  for(let i=0; i<6; i++){ const hi = i<5 ? e[i+1] : e[5] + (e[5]-e[4]) * (90-71.5)/(71.5-61.5);
+    if(m < hi || i===5) return Math.min(90, Math.round((edges[i] + (m-e[i])/(hi-e[i])*(edges[i+1]-edges[i]))*10)/10); }
+  return 90;
+}
+function axOrd(n){ const s = ['th','st','nd','rd'], v = n%100; return n + (s[(v-20)%10] || s[v] || s[0]); }
+function axOvers(balls){ return balls%6 ? `${Math.floor(balls/6)}.${balls%6}` : String(balls/6); }
+function readAnalystExtract(files){
+  const T = n=>axTsv(files[n]), f = v=>{ const x = parseFloat(v); return isNaN(x) ? 0 : x; };
+  const D = T('deliveries'); if(!D.length) throw new Error('none');
+  const P = {}; T('players').forEach(p=>{ P[p.player_id] = p; });
+  const LK = {}; T('lookups').forEach(l=>{ LK[l.lookup_type_id+':'+l.id] = l.description; });
+  const TM = {}; T('teams').forEach(t=>{ TM[t.team_id] = t.team_name; });
+  const M = T('matches')[0] || {}, V = {}; T('venues').forEach(v=>{ V[v.venue_id] = v.name; });
+  const pn = id=>anName((P[id]||{}).name || ''), sur = id=>{ const n = ((P[id]||{}).name||'').split(',')[0].trim(); return n; };
+  const kindOf = id=>{ const p = P[id]; return p && p.bowling_pace_spin_id==='2' ? 'spin' : 'pace'; };
+  const typeText = id=>{ const p = P[id]; if(!p) return ''; const st = LK['11:'+p.bowling_style_id]; return `${p.bowling_hand_id==='2'?'Left':'Right'}-arm ${st && st!=='Unknown' ? st : (kindOf(id)==='spin' ? 'spin' : 'pace')}`; };
+  const OUT = d=>{ const h = +d.how_out_id; return !!d.batter_out_id && ((h>=4 && h<=12) || h===14); }, CRED = d=>OUT(d) && +d.how_out_id>=4 && +d.how_out_id<=8;
+  const ext = d=>f(d.wide_runs)+f(d.noball_runs)+f(d.bye_runs)+f(d.legbye_runs)+f(d.penalty_runs), tot = d=>f(d.bat_score)+ext(d), conc = d=>f(d.bat_score)+f(d.wide_runs)+f(d.noball_runs), legal = d=>d.legal_ball==='1' || d.legal_ball==='Y';
+  D.forEach((d, i)=>{ d._i = i; });
+  const A = {teams:[], innings:[], bat:[], bowl:[], types:{}, lists:{}, recs:{}, fielding:{}, manh:{}, surge:{}, extract:true};
+  [M.team_a_id, M.team_b_id].forEach(id=>{ if(TM[id]) A.teams.push(TM[id]); });
+  const innNos = [...new Set(D.map(d=>+d.match_innings))].filter(x=>x>0).sort((a,b)=>a-b);
+  const tmOf = inn=>TM[(D.find(d=>+d.match_innings===inn)||{}).team_batting_id] || '';
+  innNos.forEach(inn=>{ const ds = D.filter(d=>+d.match_innings===inn), r = ds.reduce((m,d)=>m+tot(d),0), w = ds.filter(OUT).length, b = ds.filter(legal).length;
+    A.innings.push({inn, score:`${r}/${w}`, team:tmOf(inn), overs:axOvers(b)});
+    // over by over, for the opposition's pace of scoring
+    const ov = {}; ds.forEach(d=>{ const o = +d.over; (ov[o] = ov[o] || [o, 0, 0]); ov[o][1] += tot(d); if(OUT(d)) ov[o][2]++; });
+    A.manh[inn] = Object.values(ov).sort((a,b)=>a[0]-b[0]); });
+  A.teams = [...new Set([...A.teams, ...A.innings.map(i=>i.team)].filter(Boolean))];
+  const qld = A.teams.find(t=>QLD_TEAM_RE.test(t)) || A.teams[0] || '';
+  A.title = A.teams.join(' v '); A.date = (M.match_date||'').slice(0,10); A.venue = V[M.venue_id] || '';
+  // result: from the analyst's own result code, with the margin worked out from the innings
+  { const TI = T('teaminnings'), mr = {}; TI.forEach(r=>{ mr[r.team_id] = +r.team_match_result_id; });
+    const win = Object.keys(mr).find(id=>[1,2,3,4,5,15,18,20,22].includes(mr[id])), draw = Object.values(mr).some(x=>x===11), tie = Object.values(mr).some(x=>x===12);
+    if(win && TM[win]){ const tr = t=>A.innings.filter(i=>i.team===t), sum = t=>tr(t).reduce((m,i)=>m+(+i.score.split('/')[0]),0), lost = A.teams.find(t=>t!==TM[win]) || '';
+      const last = A.innings[A.innings.length-1], wonChasing = last && last.team===TM[win];
+      let by = ''; if(wonChasing) by = `${Math.max(1, 10-(+last.score.split('/')[1]))} wickets`; else if(tr(lost).length && sum(TM[win])>sum(lost)) by = `${sum(TM[win])-sum(lost)} runs`;
+      A.result = by ? `${TM[win]} won by ${by}` : `${TM[win]} won`; }
+    else if(tie) A.result = 'Match tied'; else if(draw) A.result = 'Match drawn'; }
+  // batters
+  const hand = id=>(P[id]||{}).batting_hand_id==='2' ? 'L' : 'R';
+  const shotC = d=>CRED(d) || (OUT(d) && d.batter_out_id===d.striker_id) ? 'W' : d.reached_boundary==='Y' ? (f(d.bat_score)>=6 ? 6 : 4) : f(d.bat_score)>0 ? 1 : 0;
+  const angle = (d, hd)=>{ let a = -90 - f(d.hit_to_angle); if(hd==='L') a = 180 - a; a = ((a+180)%360+360)%360-180; return Math.round(a); };
+  const lenWord = d=>{ const y = axLenY(f(d.pitch_length), kindOf(d.bowler_id)); const b = RV_LEN.find(x=>y>=x[0] && y<x[1]) || RV_LEN[0]; return b[2].toLowerCase(); };
+  const lineWord = d=>{ const x = f(d.pitch_line); return Math.abs(x)<=115 ? 'on the stumps' : x>0 ? (x>400 ? 'wide outside off' : 'outside off') : 'on leg'; };
+  const dismissal = (pl, innNo)=>{ const d = D.find(x=>+x.match_innings===innNo && x.batter_out_id===pl && OUT(x)); if(!d) return '';
+    const h = +d.how_out_id, how = {4:'Bowled',5:'Caught',6:'LBW',7:'Hit wicket',8:'Stumped',9:'Run out'}[h] || LK['2806:'+h] || 'Out';
+    return `${how}${CRED(d) ? ` -- b ${sur(d.bowler_id)}` : ' --'}${f(d.pitch_length) && CRED(d) ? `; ${lenWord(d)}, ${lineWord(d)}` : ''}`; };
+  T('playerinnings').forEach(r=>{
+    if(!r.batting_position || !r.batter_balls_faced && !r.batter_score) return;
+    const inn = +r.match_innings_id_when_team_batted, team = TM[r.team_id]; if(!inn || !team) return;
+    const pid = r.player_id, ds = D.filter(d=>+d.match_innings===inn && d.striker_id===pid), hd = hand(pid);
+    const byB = {}; ds.forEach(d=>{ const k = d.bowler_id, x = byB[k] = byB[k] || {bowler:pn(k), type:typeText(k), r:0, b:0, out:false}; x.r += f(d.bat_score); if(!f(d.wide_runs)) x.b++; if(CRED(d) && d.batter_out_id===pid) x.out = true; });
+    const notes = {}, dis = dismissal(pid, inn); if(dis) notes.Dismissal = dis;
+    A.bat.push({team, name:pn(pid), inn, pos:+r.batting_position, hand:hd, r:f(r.batter_score), b:f(r.batter_balls_faced), sr:String(Math.round(f(r.batter_strike_rate)*10)/10), f:f(r.batter_4s), s:f(r.batter_6s),
+      bnd:'', dot:String(Math.round(f(r.batter_dot_percentage)*10)/10), attack:'', fals:'', notes,
+      vs:Object.values(byB).filter(x=>x.b>0 || x.r>0).sort((a,b)=>b.b-a.b),
+      wheel:ds.filter(d=>(f(d.bat_score)>0 || OUT(d)) && f(d.hit_to_length)>0).map(d=>[angle(d, hd), Math.max(1, Math.min(100, Math.round(f(d.hit_to_length)))), shotC(d)])}); });
+  // bowlers
+  const bw = {};
+  T('playerinnings').forEach(r=>{ if(!r.bowling_position && !f(r.bowler_balls)) return; const inn = +r.match_innings_id_when_team_bowled, team = TM[r.team_id]; if(!inn || !team) return;
+    const pid = r.player_id, ds = D.filter(d=>+d.match_innings===inn && d.bowler_id===pid); if(!ds.length) return;
+    const rec = bw[pid] = bw[pid] || {team, pid, parts:[], balls:0, runs:0, w:0, m:0, dots:0, fb:0, wd:0, nb:0, ds:[]};
+    const lb = ds.filter(legal).length, rn = ds.reduce((m,d)=>m+conc(d),0), wk = ds.filter(d=>CRED(d)).length;
+    const ovs = {}; ds.forEach(d=>{ (ovs[d.over] = ovs[d.over] || []).push(d); });
+    const mdn = Object.values(ovs).filter(o=>o.filter(legal).length>=6 && o.every(d=>f(d.bat_score)+f(d.wide_runs)+f(d.noball_runs)===0)).length;
+    rec.parts.push({inn, lb, rn, wk, ds}); rec.balls += lb; rec.runs += rn; rec.w += wk; rec.m += mdn; rec.dots += f(r.bowler_dots); rec.fb += f(r.bowler_balls); rec.ds.push(...ds);
+    rec.wd += ds.reduce((m,d)=>m+f(d.wide_runs),0); rec.nb += ds.reduce((m,d)=>m+(f(d.noball_runs)?1:0),0); });
+  Object.values(bw).forEach(rec=>{ const pid = rec.pid, kind = kindOf(pid); A.types[pn(pid)] = kind;
+    const parts = rec.parts.sort((a,b)=>a.inn-b.inn);
+    const spells = []; parts.forEach(p=>{ const byO = {}; p.ds.forEach(d=>{ (byO[+d.over] = byO[+d.over] || []).push(d); });
+      let cur = null; Object.keys(byO).map(Number).sort((a,b)=>a-b).forEach(o=>{ if(!cur || o-cur.last>2){ cur = {first:o, last:o, ds:[]}; spells.push(cur); cur.inn = p.inn; } cur.last = o; cur.ds.push(...byO[o]); }); });
+    const spellTxt = spells.map(s=>`inns ${s.inn} overs ${s.first}${s.last>s.first ? '-'+s.last : ''} (${Math.max(1, Math.round(s.ds.filter(legal).length/6))} ov, ${s.ds.reduce((m,d)=>m+conc(d),0)} runs, ${s.ds.filter(CRED).length} wkt)`);
+    const bv = {}; rec.ds.forEach(d=>{ const k = d.striker_id, x = bv[k] = bv[k] || {batter:pn(k), b:0, r:0, w:0, sr:''}; x.r += f(d.bat_score); if(!f(d.wide_runs)) x.b++; if(CRED(d) && d.batter_out_id===k) x.w++; });
+    Object.values(bv).forEach(x=>{ x.sr = x.b ? String(Math.round(x.r/x.b*1000)/10) : ''; });
+    const px = d=>Math.max(2, Math.min(98, Math.round(50 - f(d.pitch_line_unmirrored)/15.2)));
+    const pitch = rec.ds.filter(d=>d.pitch_length!=='' && (f(d.pitch_length) || f(d.pitch_line))).map(d=>[px(d), axLenY(f(d.pitch_length), kind), CRED(d) ? 'W' : f(d.bat_score)>0 ? (d.reached_boundary==='Y' ? 4 : 1) : 0]);
+    const wheels = ['R','L'].map(h=>({hand:h, shots:rec.ds.filter(d=>(d.striker_hand_id==='2' ? 'L' : 'R')===h && (f(d.bat_score)>0 || OUT(d)) && f(d.hit_to_length)>0).map(d=>[angle(d, h), Math.max(1, Math.min(100, Math.round(f(d.hit_to_length)))), shotC(d)])})).filter(w=>w.shots.length);
+    A.bowl.push({team:rec.team, name:pn(pid), type:typeText(pid), overs:axOvers(rec.balls), w:rec.w, r:rec.runs, econ:rec.balls ? String(Math.round(rec.runs/rec.balls*600)/100) : '', dot:rec.fb ? String(Math.round(rec.dots/rec.fb*1000)/10) : '', bdry:'', m:rec.m, wd:rec.wd, nb:rec.nb,
+      lengths:[], notes:{'By innings':parts.map(p=>`inns ${p.inn}: ${p.wk}-${p.rn} (${axOvers(p.lb)})`).join(' · '), Spells:spellTxt.join(' · ')},
+      vs:Object.values(bv).sort((a,b)=>b.b-a.b), pitch, wheels}); });
+  // fielding: catches, drops, run-outs and stumpings, keeper; for each side
+  const fl = {}, FD = T('deliveryfielders'), dById = {}; D.forEach(d=>{ dById[d.match_id+'|'+d.team_innings+'|'+d.over+'|'+d.ball_in_over] = d; });
+  A.teams.forEach(t=>{ fl[t] = {catches:{}, ro:0, st:0, lapses:[], keepers:{}}; });
+  D.forEach(d=>{ const t = TM[d.team_bowling_id]; if(!t || !fl[t]) return; if(d.keeper_id) fl[t].keepers[d.keeper_id] = (fl[t].keepers[d.keeper_id]||0)+1; if(OUT(d)){ if(+d.how_out_id===9) fl[t].ro++; if(+d.how_out_id===8) fl[t].st++; } });
+  FD.forEach(r=>{ const d = D.find(x=>x.match_id===r.match_id && x.team_innings===r.team_innings && x.over===r.over && x.ball_in_over===r.ball_in_over && x.team_batting_id===r.team_batting_id) || D.find(x=>x.transaction_id===r.delivery_id_within_innings && x.team_batting_id===r.team_batting_id);
+    if(!d) return; const t = TM[d.team_bowling_id]; if(!t || !fl[t]) return; const nm = (P[r.fielder_id]||{}).name || '';
+    if(r.fielder_catch==='Y' && OUT(d)) fl[t].catches[nm] = (fl[t].catches[nm]||0)+1;
+    if(r.fielder_dropped_catch==='Y') fl[t].lapses.push(`Inns ${d.match_innings}: dropped catch by ${nm} -- over ${d.over}.${d.ball_in_over}`); });
+  A.teams.forEach(t=>{ const x = fl[t], cs = Object.entries(x.catches).sort((a,b)=>b[1]-a[1]), n = cs.reduce((m,c)=>m+c[1],0), kp = Object.entries(x.keepers).sort((a,b)=>b[1]-a[1])[0];
+    A.fielding[t] = {items:{Catches:`${n} catches: ${cs.map(c=>`${c[0]} ${c[1]}`).join(', ')}`, 'Run-outs / stumpings':`${x.ro+x.st} (${x.ro} run-outs, ${x.st} stumpings)`, Keeper:kp ? ((P[kp[0]]||{}).name||'') : ''}, lapses:x.lapses}; });
+  // partnerships for our side
+  { const out = [], seen = {}; T('battingpartnershipinnings').forEach(r=>{ if(TM[r.team_id]!==qld) return; const sk = r.match_innings_id_when_team_batted+'|'+r.partnership_wicket; if(seen[sk]) return; seen[sk] = 1; const runs = f(r.batter_a_score_plus_extras)+f(r.batter_b_score_plus_extras);
+      out.push([+r.match_innings_id_when_team_batted, +r.partnership_wicket, `Inns ${r.match_innings_id_when_team_batted}: ${(P[r.batter_a_id]||{}).name||''} & ${(P[r.batter_b_id]||{}).name||''}: ${runs} for the ${axOrd(+r.partnership_wicket)} wicket`]); });
+    A.lists[`${qld}|Partnerships`] = out.sort((a,b)=>a[0]-b[0] || a[1]-b[1]).map(x=>x[2]); }
+  return A;
+}
+/* a .zip of the export, read in the browser (stored or deflated entries) */
+async function axUnzip(buf){
+  const u = new Uint8Array(buf), dv = new DataView(buf), td = new TextDecoder(), out = {};
+  let e = -1; for(let i = u.length-22; i>=Math.max(0, u.length-70000); i--) if(dv.getUint32(i, true)===0x06054b50){ e = i; break; }
+  if(e<0) throw new Error('zip');
+  let p = dv.getUint32(e+16, true); const n = dv.getUint16(e+10, true);
+  for(let k=0; k<n; k++){ if(dv.getUint32(p, true)!==0x02014b50) break;
+    const meth = dv.getUint16(p+10, true), csz = dv.getUint32(p+20, true), nl = dv.getUint16(p+28, true), xl = dv.getUint16(p+30, true), cl = dv.getUint16(p+32, true), off = dv.getUint32(p+42, true);
+    const name = td.decode(u.subarray(p+46, p+46+nl)); p += 46+nl+xl+cl;
+    const key = name.split('/').pop().replace(/\.txt$/i,'').toLowerCase(); if(!AX_NEED.includes(key)) continue;
+    const ds = off+30+dv.getUint16(off+26, true)+dv.getUint16(off+28, true), raw = u.subarray(ds, ds+csz);
+    if(meth===0) out[key] = td.decode(raw);
+    else if(meth===8){ const s = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw')); out[key] = td.decode(await new Response(s).arrayBuffer()); } }
+  return out;
+}
+async function axFiles(list){
+  list = [...list]; const out = {};
+  for(const f of list){ if(/\.zip$/i.test(f.name)) Object.assign(out, await axUnzip(await f.arrayBuffer()));
+    else { const key = f.name.replace(/\.txt$/i,'').toLowerCase(); if(AX_NEED.includes(key)) out[key] = await f.text(); } }
+  return out;
+}
+function openAnalystFolder(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.zip,.txt,application/zip'; inp.setAttribute('webkitdirectory', '');
+  inp.onchange = ()=>{ if(inp.files.length) importExtract(inp.files); };
+  inp.click();
+}
+function openAnalystZip(){
+  const inp = document.createElement('input'); inp.type = 'file'; inp.multiple = true; inp.accept = '.zip,.txt,application/zip';
+  inp.onchange = ()=>{ if(inp.files.length) importExtract(inp.files); };
+  inp.click();
+}
+async function importExtract(list){
+  toast('Reading the analyst export…');
+  try{ const files = await axFiles(list), miss = ['deliveries','players','teams','matches','playerinnings'].filter(k=>!files[k]);
+    if(miss.length){ toast(`That isn't the whole export: missing ${miss.join(', ')}. Choose the whole folder, or its zip.`); return; }
+    const A = readAnalystExtract(files); closeModal(); await importAnalyst(null, A);
+  }catch(e){ console.warn(e); toast('Could not read the analyst export: '+((e && e.message)||e)); }
 }
 
 function anFillHidden(g){
