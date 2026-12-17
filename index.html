@@ -1207,7 +1207,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v92';
+const APP_BUILD = 'v93';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4622,7 +4622,8 @@ function readAnalystExtract(files){
     const spellTxt = spells.map(s=>`inns ${s.inn} overs ${s.first}${s.last>s.first ? '-'+s.last : ''} (${Math.max(1, Math.round(s.ds.filter(legal).length/6))} ov, ${s.ds.reduce((m,d)=>m+conc(d),0)} runs, ${s.ds.filter(CRED).length} wkt)`);
     const bv = {}; rec.ds.forEach(d=>{ const k = d.striker_id, x = bv[k] = bv[k] || {batter:pn(k), b:0, r:0, w:0, sr:''}; x.r += f(d.bat_score); if(!f(d.wide_runs)) x.b++; if(CRED(d) && d.batter_out_id===k) x.w++; });
     Object.values(bv).forEach(x=>{ x.sr = x.b ? String(Math.round(x.r/x.b*1000)/10) : ''; });
-    const px = d=>Math.max(2, Math.min(98, Math.round(50 - f(d.pitch_line_unmirrored)/15.2)));
+    /* sideways: the mirrored line (off side positive for left and right handers alike), box = 3 m wide, as in the analyst's own map */
+    const px = d=>Math.max(2, Math.min(98, Math.round(50 - f(d.pitch_line!=='' ? d.pitch_line : d.pitch_line_unmirrored)/30)));
     const pitch = rec.ds.filter(d=>legal(d) && d.pitch_length!=='' && (f(d.pitch_length) || f(d.pitch_line))).map(d=>[px(d), axLenY(f(d.pitch_length), kindOf(d.bowler_id)), CRED(d) ? 'W' : f(d.bat_score)>0 ? (d.reached_boundary==='Y' ? 4 : 1) : 0]);
     const wheels = ['R','L'].map(h=>({hand:h, shots:rec.ds.filter(d=>(d.striker_hand_id==='2' ? 'L' : 'R')===h && (f(d.bat_score)>0 || OUT(d)) && f(d.hit_to_length)>0).map(d=>[angle(d, h), Math.max(1, Math.min(100, Math.round(f(d.hit_to_length)))), shotC(d)])})).filter(w=>w.shots.length);
     A.bowl.push({team:rec.team, partial:!!rec.partial, name:pn(pid), type:typeText(pid), overs:axOvers(rec.balls), w:rec.w, r:rec.runs, econ:rec.balls ? String(Math.round(rec.runs/rec.balls*600)/100) : '', dot:rec.fb ? String(Math.round(rec.dots/rec.fb*1000)/10) : '', bdry:'', m:rec.m, wd:rec.wd, nb:rec.nb,
