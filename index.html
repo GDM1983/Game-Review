@@ -1003,9 +1003,13 @@ const OPP_CODES={'south australia':'SA','victoria':'VIC','new south wales':'NSW'
 function oppShort(g){ const o=(g.opponent||'').trim(); if(!o) return 'OPP'; return OPP_CODES[o.toLowerCase()] || (o.length<=6 ? o : o.slice(0,3).toUpperCase()); }
 function inningsText(v){ const o=INNINGS_OPTS.find(x=>x[0]===v); return o?o[1]:'–'; }
 function setPath(o, p, v){ const k=p.split('.'); let c=o; for(let i=0;i<k.length-1;i++){ if(c[k[i]]==null||typeof c[k[i]]!=='object') c[k[i]]={}; c=c[k[i]]; } c[k[k.length-1]]=v; }
-function resultChip(r, dark){
+function isDls(x){ return /\bd\/?l\b|\bdls\b|duckworth/i.test(String(x||'')); }   // decided by Duckworth-Lewis(-Stern)
+function resShow(g){ return g.result ? g.result + (g.dls ? ' (DLS)' : '') : ''; }
+function setDls(){ const g = G(); g.dls = !g.dls; touchGame(g); render(); }
+function dlsToggle(g){ return `<div class="seg" style="margin-top:6px"><button class="${g.dls?'on':''}" onclick="setDls()" title="Rain shortened the match and the result was worked out by Duckworth-Lewis">Decided by Duckworth-Lewis (rain)</button></div>`; }
+function resultChip(r, dark, dls){
   const cls = r ? 'res-'+r.toLowerCase() : 'res-none';
-  return `<span class="result-chip ${cls}${dark?' on-dark':''}"><span class="rdot"></span>${esc(r||'Not played')}</span>`;
+  return `<span class="result-chip ${cls}${dark?' on-dark':''}"><span class="rdot"></span>${esc(r||'Not played')}${r && dls ? ' · DLS' : ''}</span>`;
 }
 function batFig(b){
   const one=(r,bl,no)=> has(r) ? `${num(r)}${no?'*':''}${has(bl)?` (${num(bl)})`:''}` : '';
@@ -1207,7 +1211,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v95';
+const APP_BUILD = 'v96';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1424,7 +1428,7 @@ function lo_matchHeroInner(g){
       <div><div class="snap-round">${LE('gs.round')} ${esc(g.round||'–')}, Season ${esc(S().name)}</div>
         <div class="snap-name">v ${esc(g.opponent||'Opponent TBC')}</div>
         <div class="snap-role">${esc(meta)}${url?` <a href="${esc(url)}" target="_blank" rel="noopener">View scorecard</a>`:''}</div></div>
-      ${resultChip(g.result, true)}
+      ${resultChip(g.result, true, g.dls)}
     </div>
     <div class="snap-grid two">
       <div class="snap-card"><div class="snap-label">QLD</div><div class="snap-value score">${sc('q1')}</div></div>
@@ -2093,7 +2097,7 @@ function matchCard(g){
   const w = gameWtpAvg(g), sc = scoresLine(g);
   const meta = [g.venue, fmtDate(g.date)].filter(Boolean).join(', ');
   return `<button class="match-card ${g.result?'res-'+g.result.toLowerCase():''}" onclick="openMatch('${g.id}')">
-    <div class="mc-top"><div class="mc-round">${LE('gs.round')}<b>${esc(g.round||'–')}</b></div>${resultChip(g.result)}</div>
+    <div class="mc-top"><div class="mc-round">${LE('gs.round')}<b>${esc(g.round||'–')}</b></div>${resultChip(g.result, false, g.dls)}</div>
     <div class="mc-opp">v ${esc(g.opponent||'Opponent TBC')}</div>
     ${(fmtOf(g)!==defaultFormat(P()) || new Set(S().games.map(fmtOf)).size>1)?`<span class="fmt-chip">${esc(FORMATS[fmtOf(g)].short)}</span>`:''}
     ${meta?`<div class="mc-meta">${esc(meta)}</div>`:''}
@@ -2113,7 +2117,7 @@ function md_matchHeroInner(g){
       <div><div class="snap-round">${LE('gs.round')} ${esc(g.round||'–')}, Season ${esc(S().name)}</div>
         <div class="snap-name">v ${esc(g.opponent||'Opponent TBC')}</div>
         ${(meta||url)?`<div class="snap-role">${esc(meta)}${url?`${meta?' ':''}<a href="${esc(url)}" target="_blank" rel="noopener">View scorecard</a>`:''}</div>`:''}</div>
-      ${resultChip(g.result, true)}
+      ${resultChip(g.result, true, g.dls)}
     </div>
     <div class="snap-grid">${cells.map(([k,l])=>`<div class="snap-card"><div class="snap-label" title="${esc(l)}">${esc(l)}</div><div class="snap-value score">${esc(innScore(g,k)||'–')}</div></div>`).join('')}</div>`;
 }
@@ -2153,7 +2157,7 @@ function matchInfoInner(g){
     </div>
     <div class="field-row">
       <div><label class="field-label">${LE('gs.date')}</label><input type="date" value="${esc(g.date)}" onchange="setG('date',this.value)"></div>
-      <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div></div>
+      <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div>${dlsToggle(g)}</div>
     </div>
     <label class="field-label">Format</label>
     <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div>
@@ -2185,7 +2189,7 @@ function tabSummaryOld(g){
     </div>
     <div class="field-row">
       <div><label class="field-label">${LE('gs.date')}</label><input type="date" value="${esc(g.date)}" onchange="setG('date',this.value)"></div>
-      <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div></div>
+      <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div>${dlsToggle(g)}</div>
     </div>
     <label class="field-label">Format</label>
     <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div>
@@ -3170,7 +3174,7 @@ function scParse(text){
   const r = {tabs:[], bat:[], bowl:[], field:[], fow:[], extras:null, total:null, overs:'', teams:[], result:''};
   ls.forEach((l,i)=>{ const m = l.match(/^(1st|2nd) ([A-Z]{2,4})$/); if(!m) return;
     const v = (ls[i+1]||'').match(/^(?:(\d+)d-)?(\d+)$/); if(v) r.tabs.push({inn: m[1]==='1st'?1:2, code:m[2], runs:+v[2], decW: v[1]!==undefined ? +v[1] : null}); });
-  const res = ls.find(l=>/ won by | drawn$|^drawn|match drawn| tied|abandoned|no result/i.test(l)); if(res) r.result = res;
+  const res = ls.find(l=>/ won (?:by|on) | drawn$|^drawn|match drawn| tied|abandoned|no result/i.test(l)); if(res) r.result = res;
   const si = ls.findIndex(l=>/^Scorecard$/.test(l)), ci = ls.findIndex(l=>/^(COMPLETED|LIVE|IN PROGRESS|STUMPS|RESULT)$/i.test(l));
   const stopAt = [si, ls.findIndex(l=>/^(1st|2nd) [A-Z]{2,4}$/.test(l)), ls.findIndex(l=>/^Batting\b/.test(l))].filter(x=>x>0);
   const headLs = ls.slice(0, stopAt.length ? Math.min(...stopAt) : ls.length).map(l=>l.replace(/\s+(?:\d+d?-)?\d+(?:\.\d)?(?:\s*&\s*(?:(?:\d+d?-)?\d+(?:\.\d)?)?)*\s*$/,'').trim());
@@ -3324,7 +3328,7 @@ function scApply(){
   g.dec = g.dec||{}; g.dec[k] = t.decW!==null;
   if(!g.firstBat && r.tabs.length) g.firstBat = scIsQld(r.tabs[0].code) ? 'bat' : 'bowl';
   const opp = r.teams.find(x=>!/^Queensland/i.test(x)); if(opp && (!(g.opponent||'').trim() || own['g:opponent']===g.opponent || src['g:opponent']==='sc')){ g.opponent = opp; own['g:opponent'] = opp; src['g:opponent'] = 'sc'; }
-  if(r.result && (!g.result || own['g:result']===g.result || src['g:result']==='sc')){ const x = r.result, v = / won by /i.test(x) ? (/^Queensland/i.test(x) ? 'Win' : 'Loss') : /drawn|draw/i.test(x) ? 'Draw' : /tied/i.test(x) ? 'Tie' : /abandon|no result/i.test(x) ? 'Abandoned' : ''; if(v){ g.result = v; own['g:result'] = v; src['g:result'] = 'sc'; } }
+  if(r.result && (!g.result || own['g:result']===g.result || src['g:result']==='sc')){ const x = r.result, v = / won (?:by|on) /i.test(x) ? (/^Queensland/i.test(x) ? 'Win' : 'Loss') : /drawn|draw/i.test(x) ? 'Draw' : /tied/i.test(x) ? 'Tie' : /abandon|no result/i.test(x) ? 'Abandoned' : ''; if(v){ g.result = v; own['g:result'] = v; src['g:result'] = 'sc'; if(isDls(x)) g.dls = true; } }
   const find = (list, name)=>{ const nm = bbbMatchName(name, name); let p = g[list].find(q=>nmSame(q.name, nm) || nmSame(q.name, name));
     if(!p){ p = list==='batters' ? newBatter() : newBowler(); p.name = nm; if(list==='batters') p.review = batTemplate(g); g[list].push(p); } return p; };
   let filled = 0;
@@ -3553,7 +3557,7 @@ function bbbApply(){
   const m = bbb.meta||{}, opp = (m.teams||[]).find(t=>!isQldTeam(t));
   if(!g.opponent && opp) g.opponent = opp;
   if(!g.venue && m.venue) g.venue = m.venue;
-  if(!g.result && m.result){ const x = m.result; g.result = /drawn|draw/i.test(x) ? 'Draw' : /tied/i.test(x) ? 'Tie' : /abandoned|no result/i.test(x) ? 'Abandoned' : / won by /i.test(x) ? (isQldTeam(x.split(/ won by /i)[0]) ? 'Win' : 'Loss') : ''; }
+  if(!g.result && m.result){ const x = m.result; g.result = /drawn|draw/i.test(x) ? 'Draw' : /tied/i.test(x) ? 'Tie' : /abandoned|no result/i.test(x) ? 'Abandoned' : / won (?:by|on) /i.test(x) ? (isQldTeam(x.split(/ won (?:by|on) /i)[0]) ? 'Win' : 'Loss') : ''; }
   touchGame(g); closeModal(); render();
   toast(`Filled ${plural(filled, bat?'batter':'bowler')}, ${n===1?'1st':'2nd'} innings`);
   publishReviews(true);
@@ -4020,7 +4024,7 @@ async function readAnalystPdf(pdf, OPS, onPage){
     if(pn===1){
       const cells = L.flatMap(l=>l.cells.map(c=>c.s));
       const t = L.find(l=>/ v /.test(l.text) && !/·/.test(l.text) && l.y>760); if(t) A.title = t.cells.find(c=>/ v /.test(c.s)).s;
-      const res = cells.find(s=>/ won by | drawn| tied/i.test(s)); if(res) A.result = res.replace(/\s*\(.*$/,'');
+      const res = cells.find(s=>/ won (?:by|on) | drawn| tied/i.test(s)); if(res) A.result = res.replace(/\s*\(.*$/,'');
       cells.forEach(s=>{ const m = s.match(/Venue (.+)$/); if(m && !A.venue && !/^history/.test(m[1])) A.venue = m[1].split(' · ')[0]; const d = s.match(/Date (\d{4})-?(\d{2})-?(\d{2})/); if(d) A.date = `${d[1]}-${d[2]}-${d[3]}`; });
       const sides = cells.filter(s=>/^\S.* · [\d.]+(?: ov)?$/.test(s) && !/ v /.test(s));
       // an innings is only kept when its team is known: a score put against the wrong side is worse than none
@@ -4282,7 +4286,7 @@ function psParse(text){
   const ls = (text||'').split(/\r?\n/).map(l=>l.replace(/\u00a0/g,' ').replace(/\(\s+/g,'(').replace(/\s+\)/g,')').replace(/(\d)\s+\*/g,'$1*').replace(/(\d)\s+(st|nd|rd|th)\b/g,'$1$2').replace(/\s+/g,' ').trim()).filter(Boolean);
   const out = {teams:[], result:'', inns:[]};
   const vs = ls.find(l=>/^.+\s+vs\s+.+/.test(l) && /·/.test(l)); if(vs){ const m = vs.match(/^(.+?)\s+vs\s+(.+?)\s+·/); if(m) out.teams = [m[1].trim(), m[2].trim()]; }
-  out.result = ls.find(l=>/ won by | drawn|^drawn|\btied\b|abandon/i.test(l) && l.length<80) || '';
+  out.result = ls.find(l=>/ won (?:by|on) | drawn|^drawn|\btied\b|abandon/i.test(l) && l.length<80) || '';
   const head = /^(.+?)\s+(1st|2nd)\s+innings\s+[—-]\s+(?:(\d+)\/)?(\d+)(\s+dec)?\s+\(([\d.]+)\s+ov\)\s*$/;
   const idx = []; ls.forEach((l,i)=>{ const m = l.match(head); if(m) idx.push({i, team:m[1].trim(), inn:m[2]==='1st'?1:2, w:m[3]!==undefined?+m[3]:null, runs:+m[4], dec:!!m[5], ov:m[6]}); });
   idx.forEach((h,k)=>{
@@ -4488,9 +4492,9 @@ function readAnalystHtml(text){
   const d = scope.match(/Date (\d{4}-\d{2}-\d{2})/); if(d) A.date = d[1];
   const v = scope.match(/Venue (.+?)(?: · |$)/); if(v) A.venue = v[1].trim();
   doc.querySelectorAll('.kpi').forEach(k=>{ const l = anTxt(k.querySelector('.l')), val = anTxt(k.querySelector('.v')), sub = anTxt(k.querySelector('.s'));
-    if(/^Result$/i.test(l) && / won by | drawn| draw| tied/i.test(val+' '+sub)) A.result = (val+' '+sub).trim();
+    if(/^Result$/i.test(l) && / won (?:by|on) | drawn| draw| tied/i.test(val+' '+sub)) A.result = (val+' '+sub).trim();
     const m = l.match(/^Inns (\d)$/i); if(m && /^\d+\/\d+$/.test(val)) A.innings.push({inn:+m[1], score:val, team:sub.replace(/ · .*$/,''), overs:(sub.match(/([\d.]+) ov/)||[])[1]||''}); });
-  if(!A.result){ const sh = anTxt(doc.querySelector('.hdr .sub')); if(/ won by | drawn| tied/i.test(sh)) A.result = sh; }
+  if(!A.result){ const sh = anTxt(doc.querySelector('.hdr .sub')); if(/ won (?:by|on) | drawn| tied/i.test(sh)) A.result = sh; }
   A.innings.sort((a,b)=>a.inn-b.inn);
   A.teams = [...new Set(A.innings.map(i=>i.team).filter(Boolean))];
   const teamOf = t=>A.teams.find(x=>t===x || t.startsWith(x+' '));
@@ -4599,12 +4603,13 @@ function readAnalystExtract(files){
   D.forEach((d, i)=>{ d._i = i; });
   const A = {teams:[], innings:[], bat:[], bowl:[], types:{}, lists:{}, recs:{}, fielding:{}, manh:{}, surge:{}, extract:true}, partialInn = new Set();
   [M.team_a_id, M.team_b_id].forEach(id=>{ if(TM[id]) A.teams.push(TM[id]); });
+  const rainEnded = T('teaminnings').some(r=>[4,9,13,16,23].includes(+r.team_match_result_id));   // Duckworth-Lewis, abandoned or no result: an innings that stops early is a real, shorter innings
   const innNos = [...new Set(D.map(d=>+d.match_innings))].filter(x=>x>0).sort((a,b)=>a-b);
   const tmOf = inn=>TM[(D.find(d=>+d.match_innings===inn)||{}).team_batting_id] || '';
   innNos.forEach(inn=>{ const ds = D.filter(d=>+d.match_innings===inn), r = ds.reduce((m,d)=>m+tot(d),0), w = ds.filter(OUT).length, b = ds.filter(legal).length;
     const lim = M.match_length_id==='7' ? 120 : M.match_length_id==='1' ? 300 : 0, first = A.innings[0] && inn!==innNos[0] ? +A.innings[0].score.split('/')[0] : null;
     // an innings the analyst only coded part of (not all out, not the full overs, no target reached) is not the real score
-    const partial = !!lim && w<10 && b<lim && !(first!==null && r>first);
+    const partial = !rainEnded && !!lim && w<10 && b<lim && !(first!==null && r>first);
     if(partial) partialInn.add(inn);
     A.innings.push({inn, score:`${r}/${w}`, team:tmOf(inn), overs:axOvers(b), partial});
     // over by over, for the opposition's pace of scoring
@@ -4615,11 +4620,12 @@ function readAnalystExtract(files){
   A.title = A.teams.join(' v '); A.date = (M.match_date||'').slice(0,10); A.venue = V[M.venue_id] || '';
   // result: from the analyst's own result code, with the margin worked out from the innings
   { const TI = T('teaminnings'), mr = {}; TI.forEach(r=>{ mr[r.team_id] = +r.team_match_result_id; });
-    const win = Object.keys(mr).find(id=>[1,2,3,4,5,15,18,20,22].includes(mr[id])), draw = Object.values(mr).some(x=>x===11), tie = Object.values(mr).some(x=>x===12);
+    let win = Object.keys(mr).find(id=>[1,2,3,4,5,15,18,20,22].includes(mr[id])); if(!win){ const l = Object.keys(mr).find(id=>mr[id]===9); if(l) win = Object.keys(mr).find(id=>id!==l && TM[id]); }
+    const dlsRes = Object.values(mr).some(x=>x===4||x===9),  draw = Object.values(mr).some(x=>x===11), tie = Object.values(mr).some(x=>x===12);
     if(win && TM[win]){ const tr = t=>A.innings.filter(i=>i.team===t), sum = t=>tr(t).reduce((m,i)=>m+(+i.score.split('/')[0]),0), lost = A.teams.find(t=>t!==TM[win]) || '';
       const last = A.innings[A.innings.length-1], wonChasing = last && last.team===TM[win];
-      let by = ''; if(wonChasing) by = `${Math.max(1, 10-(+last.score.split('/')[1]))} wickets`; else if(tr(lost).length && sum(TM[win])>sum(lost)) by = `${sum(TM[win])-sum(lost)} runs`;
-      A.result = by ? `${TM[win]} won by ${by}` : `${TM[win]} won`; }
+      let by = ''; if(dlsRes){ A.result = `${TM[win]} won on DLS`; A.dls = true; } else if(wonChasing) by = `${Math.max(1, 10-(+last.score.split('/')[1]))} wickets`; else if(tr(lost).length && sum(TM[win])>sum(lost)) by = `${sum(TM[win])-sum(lost)} runs`;
+      if(!dlsRes) A.result = by ? `${TM[win]} won by ${by}` : `${TM[win]} won`; }
     else if(tie) A.result = 'Match tied'; else if(draw) A.result = 'Match drawn';
     else if(A.innings.length===2 && ['1','7'].includes(M.match_length_id)){   // no result coded: a finished one-innings-each game gives its own
       const [i1, i2] = A.innings, r1 = +i1.score.split('/')[0], r2 = +i2.score.split('/')[0], w2 = +i2.score.split('/')[1], lim = M.match_length_id==='7' ? 120 : 300;
@@ -4938,7 +4944,7 @@ function anApply(g){
   if(an.opp) put(g, 'opponent', oppName(an.opp), 'g:opponent');
   put(g, 'venue', an.venue, 'g:venue');
   put(g, 'date', an.date, 'g:date');
-  if(an.result){ const x = an.result; put(g, 'result', / won by /i.test(x) ? (x.split(/ won by /i)[0]===an.qld ? 'Win' : 'Loss') : /drawn|draw/i.test(x) ? 'Draw' : /tied/i.test(x) ? 'Tie' : '', 'g:result'); }
+  if(an.result){ const x = an.result; if(isDls(x)) g.dls = true; put(g, 'result', / won (?:by|on) /i.test(x) ? (x.split(/ won (?:by|on) /i)[0]===an.qld ? 'Win' : 'Loss') : /drawn|draw/i.test(x) ? 'Draw' : /tied/i.test(x) ? 'Tie' : '', 'g:result'); }
   an.innings.forEach(i=>{ const k = (i.qld?'q':'o')+i.n, path = 'score:'+k;
     if(i.partial){ if(src[path]==='an' && g.scores && String(g.scores[k])===own[path]){ g.scores[k] = ''; delete own[path]; delete src[path]; } return; }   // part-coded: the scorecard or ball by ball gives the score
     const [r,w] = i.score.split('/'); put(g.scores, k, `${w}/${r}`, path); });
@@ -5842,7 +5848,7 @@ function teamSummaryPage(g, full){
     ${rvTwo(g, [rvCardBox('QLD batters', full ? 'all innings' : 'top scores', rvList(topBat, 'No batting figures yet')), rvCardBox('QLD bowlers', full ? 'all innings' : 'best figures', rvList(topBowl, 'No bowling figures yet'))])}
     ${(oppBat.length||oppBowl.length) ? rvTwo(g, [rvCardBox(`${o} batters`, full ? 'all innings' : 'top scores', rvList(oppBat)), rvCardBox(`${o} bowlers`, full ? 'all innings' : 'best figures', rvList(oppBowl))]) : ''}
     ${(parts.length || fld) ? rvTwo(g, [parts.length ? rvCardBox('Partnerships', 'biggest', rvList(parts, 'None recorded')) : '', fld ? rvCardBox('Fielding', '', `<div class="rv-note" style="font-size:12px;color:#1B1F1C;">${esc(fieldingText(ft))}</div>`) : ''].filter(Boolean)) : ''}`;
-  const big = esc(g.result || [sc.q, sc.o].filter(Boolean).join(' v ') || '');
+  const big = esc(resShow(g) || [sc.q, sc.o].filter(Boolean).join(' v ') || '');
   const bigSub = g.result && (sc.q||sc.o) ? `QLD ${sc.q||'–'} · ${o} ${sc.o||'–'}` : '';
   return rvShell(g, 'team', `${prog} v ${o}`, '', big, bigSub, body, `${gameTitle(g)} · ${full?'In-depth':'Summary'}`);
 }
@@ -6138,7 +6144,7 @@ function matchReportBlocks(g, s, mode){
   const o = g.opponent || 'Opponent';
   const url = safeUrl(g.scorecardUrl);
   b.push({t:'title', text:`${L('gs.round')} ${g.round||'–'} v ${g.opponent||'Opponent TBC'}`, sub:`${progName()}, ${FORMATS[fmtOf(g)].label}, Season ${s.name}. Full review`});
-  const kv = [[L('gs.result'),g.result||'Not recorded'],[L('gs.venue'),g.venue||'–'],[L('gs.date'),fmtDate(g.date)||'–'],
+  const kv = [[L('gs.result'),resShow(g)||'Not recorded'],[L('gs.venue'),g.venue||'–'],[L('gs.date'),fmtDate(g.date)||'–'],
     ...(isLtd(g) ? [['QLD',[scoresLine(g).q, innOvers(g,'q1')?`(${innOvers(g,'q1')} ov)`:''].filter(Boolean).join(' ')||'–'],[o,[scoresLine(g).o, innOvers(g,'o1')?`(${innOvers(g,'o1')} ov)`:''].filter(Boolean).join(' ')||'–'],
       ['Toss outcome', g.battedFirst==='bat'?'Batted first':g.battedFirst==='bowl'?'Bowled first':'–']]
     : [['QLD innings',scoresLine(g).q||'–'],[`${o} innings`,scoresLine(g).o||'–']])];
@@ -6183,7 +6189,7 @@ function matchReportBlocks(g, s, mode){
 /* ---- Coaches' brief: one page, player names link to attached reviews ---- */
 function briefBlocks(g, s){
   const b = [], url = safeUrl(g.scorecardUrl), sc = scoresLine(g), o = g.opponent||'Opponent';
-  b.push({t:'title', text:`${L('gs.round')} ${g.round||'–'} v ${g.opponent||'Opponent TBC'}${g.result?`: ${g.result.toUpperCase()}`:''}`,
+  b.push({t:'title', text:`${L('gs.round')} ${g.round||'–'} v ${g.opponent||'Opponent TBC'}${g.result?`: ${resShow(g).toUpperCase()}`:''}`,
     sub:[isLtd(g)?FORMATS[fmtOf(g)].label:'', g.venue, fmtDate(g.date)].filter(Boolean).join(', ') || `${progName()}, Season ${s.name}`});
   if(url) b.push({t:'button', text:'View full scorecard', href:url});
   const ft = fieldingTotals([g]);
