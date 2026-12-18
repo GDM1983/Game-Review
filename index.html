@@ -1211,7 +1211,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v96';
+const APP_BUILD = 'v98';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4990,7 +4990,11 @@ function anApply(g){
   s.bowlerTypes = s.bowlerTypes||{}; Object.entries(an.types).forEach(([n,t])=>{ s.bowlerTypes[pkey(n)] = t; });
   [...g.batters, ...g.bowlers].forEach(p=>{ const k = Object.keys(an.types).find(n=>nmSame(n, p.name)); if(k) s.bowlerTypes[pkey(p.name)] = an.types[k]; });
   // fielding and the written drafts: filled when empty, refreshed while they are still the analyst's wording
-  const ro = (an.field.items['Run-outs / stumpings']||'').match(/^(\d+)/); if(ro) put(g.fielding, 'ro', ro[1], 'fld:ro');
+  { const rs = an.field.items['Run-outs / stumpings']||'', stumped = (an.bat||[]).filter(b=>b.team!==an.qld && /^st(umped|\b)/i.test((b.notes||{}).Dismissal||'')).length;
+    const exact = rs.match(/(\d+)\s*run-?outs?/i), both = rs.match(/^(\d+)/);   // the analyst counts run outs and stumpings together
+    const ro = exact ? +exact[1] : both ? Math.max(0, +both[1] - stumped) : null; if(ro !== null) put(g.fielding, 'ro', ro, 'fld:ro');
+    const ct = (an.field.catches||[]).reduce((m,c)=>m+(+c[1]||0),0); if(ct) put(g.fielding, 'ct', ct, 'fld:ct');
+    const cd = (an.field.lapses||[]).filter(t=>/dropped catch/i.test(t)).length; if(ct || cd) put(g.fielding, 'cd', cd, 'fld:cd'); }
   const fix = t=>anText(g, t).replace(/^Inns (\d): /, (m,i)=>{ const x = an.innings.find(y=>y.inn===+i); return x ? `${x.n===1?'1st':'2nd'} innings: ` : m; });
   if(an.lists.worked.length) put(g, 'positives', an.lists.worked.map(fix).join('\n'), 'txt:positives');
   if(an.lists.failed.length) put(g, 'learnings', an.lists.failed.map(fix).join('\n'), 'txt:learnings');
@@ -5289,6 +5293,8 @@ function rvHigh(items){
 }
 
 /* ---- Batting review ---- */
+/* A stand where the second batter never faced a ball (the other was out first) has no name in the deliveries: he is the batter who came in at that wicket, which the analyst's batting order gives. */
+function rvNewBatter(g, n, w, other){ const x = ((g.analyst||{}).bat||[]).find(b=>b.n===n && b.pos===w+1); return x && !rvSame(x.name, other) ? x.name : ''; }
 function rvBatInns(g, name){
   const p = g.batters.find(x=>pkey(x.name)===pkey(name)) || {}, ar = anRecs(g, 'bat', name);
   return rvNs(g).map(n=>{
@@ -5355,7 +5361,7 @@ function battingDoc(g, name){
     if(i.all){ segs = []; let cur = []; i.all.forEach(x=>{ cur.push(x); if(x.out){ segs.push(cur); cur = []; } }); if(cur.length) segs.push(cur); }
     // no scorecard: the stands from the deliveries
     const st = i.sc ? rvStands(i.sc) : segs.map((seg, k)=>{ const who = [...new Set(seg.filter(x=>!x.wd).map(x=>x.batter).concat(seg.filter(x=>x.out).map(x=>x.outName)))].filter(Boolean);
-      return {w:k+1, a:who[0]||'', b:who.find(x=>!rvSame(x, who[0]))||'Name hidden', runs:seg.reduce((m,x)=>m+x.bat+x.nb+x.wd+x.b+x.lb,0), unbroken: !seg.some(x=>x.out)}; });
+      return {w:k+1, a:who[0]||'', b:who.find(x=>!rvSame(x, who[0]))||rvNewBatter(g, i.n, k+1, who[0])||'Name hidden', runs:seg.reduce((m,x)=>m+x.bat+x.nb+x.wd+x.b+x.lb,0), unbroken: !seg.some(x=>x.out)}; });
     return st.filter(s=>rvSame(s.a, name) || rvSame(s.b, name)).map(s=>{ const partner = rvSame(s.a, name) ? s.b : s.a, seg = segs ? segs[s.w-1] : null;
       return {wk:`${WICKETS[s.w-1]||s.w} wkt`, partner, runs:s.runs, balls: seg ? seg.filter(x=>!x.wd).length : null, me: seg ? seg.filter(x=>rvSame(x.batter, name)).reduce((m,x)=>m+x.bat,0) : null, unb:s.unbroken}; }); };
   const pAll = inns.map(partsOf), pmax = Math.max(1, ...pAll.flat().filter(Boolean).map(x=>x.runs));
