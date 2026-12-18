@@ -1207,7 +1207,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v94';
+const APP_BUILD = 'v95';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2379,6 +2379,7 @@ function tabPlayers(g){
   return `<div class="group-title"><span>${LE('tab.players')}</span>
       ${groups.length>1 ? `<button class="tool-btn" onclick="setAllGroups(${!anyOpen})">${anyOpen?'Collapse all':'Expand all'}</button>` : ''}</div>
     ${anStatusHtml(g)}
+    ${gameChecksHtml(g)}
     ${groups.map(x=>playerGroupCard(g, x)).join('')}
     <button class="add-btn" onclick="addItem('batters')">+ Add player</button>`;
 }
@@ -4177,6 +4178,48 @@ function anRecs(g, kind, name){
   return hit.map(r=>({n: r.n||1, rec:anX(kind, r)}));
 }
 /* A plain-words line on whether the analyst report is attached to this match, and who in it didn't match */
+/* DATA CHECK: does the match add up on its own? Compares the sources with each other and the figures with the team totals.
+   Nothing here needs the analyst's report. Shown under Match info; never changes any data. */
+function gameChecks(g){
+  const out = [], add = (k, t)=>out.push({k, t});
+  const ltd = isLtd(g), ks = ltd ? ['q1','o1'] : ['q1','o1','q2','o2'];
+  const pr = v=>{ const m = String(v||'').match(/^(\d+)\/(\d+)/); return m ? {w:+m[1], r:+m[2]} : null; };
+  const ord = n=>n===1 ? '1st' : n===2 ? '2nd' : n+'th';
+  let played = 0;
+  ks.forEach(k=>{
+    const n = +k[1], ours = k[0]==='q', sc = pr(innScore(g,k)); if(!sc) return; played++;
+    const L = (ours ? 'Our batting' : 'Their batting') + (ltd ? '' : ' ('+ord(n)+' innings)'), key = 'i'+n;
+    const ov = innOvers(g,k), ovB = ov ? oversToBalls(ov) : 0;
+    if(!ov) add('bad', `${L}: the score is there (${sc.w}/${sc.r}) but the overs are missing.`);
+    const rows = g.batters.filter(b=>ours !== isOppName(g,b.name) && has(b[key+'r']));
+    if(rows.length){
+      const runs = rows.reduce((m,b)=>m+parseFloat(b[key+'r']),0), out_ = rows.filter(b=>!b[key+'no']).length, balls = rows.reduce((m,b)=>m+(parseFloat(b[key+'b'])||0),0);
+      if(runs > sc.r) add('bad', `${L}: the batters' runs add to ${runs}, more than the team score of ${sc.r}.`);
+      if(out_ !== sc.w) add('warn', `${L}: ${out_} batters are marked out, but the score says ${sc.w} wickets.`);
+      if(ovB && balls > ovB + 12) add('warn', `${L}: the batters faced ${balls} balls, more than the ${ovB} legal balls in ${ov} overs.`);
+    }
+    if(!ours){
+      const bw = g.bowlers.filter(b=>has(b[key+'o'])); if(!bw.length) return;
+      const bl = bw.reduce((m,b)=>m+oversToBalls(b[key+'o']),0), rr = bw.reduce((m,b)=>m+(parseFloat(b[key+'r'])||0),0), ww = bw.reduce((m,b)=>m+(parseFloat(b[key+'w'])||0),0);
+      if(ovB && bl > ovB) add('bad', `${L}: our bowlers' overs add to ${ballsToOvers(bl)}, more than the ${ov} the innings lasted.`);
+      else if(ovB && bl < ovB && bw.length >= 5) add('warn', `${L}: our bowlers' overs add to ${ballsToOvers(bl)} but the innings lasted ${ov} overs.`);
+      if(rr > sc.r) add('bad', `${L}: our bowlers' runs add to ${rr}, more than the team score of ${sc.r}.`);
+      if(ww > sc.w) add('bad', `${L}: our bowlers' wickets add to ${ww}, more than the ${sc.w} that fell.`);
+    }
+    const an = g.analyst && (g.analyst.innings||[]).find(x=>!!x.qld===ours && x.n===n);
+    const am = an && !an.partial && String(an.score||'').match(/^(\d+)\/(\d+)/);   // the analyst writes runs/wickets
+    if(am && (+am[1] !== sc.r || +am[2] !== sc.w)) add('warn', `${L}: the analyst data says ${am[1]}/${am[2]} (runs/wickets) but the match has ${sc.r} runs for ${sc.w}.`);
+  });
+  ((g.analyst||{}).innings||[]).forEach(i=>{ const k = (i.qld ? 'q' : 'o') + i.n; if(ks.includes(k) && !pr(innScore(g,k))) add('warn', `${i.qld ? 'Our batting' : 'Their batting'}${ltd ? '' : ' ('+ord(i.n)+' innings)'}: the analyst has this innings${i.partial ? ' but only part of it was coded' : ''}, and the match has no score for it.`); });
+  if(!played) return [{k:'warn', t:'No innings scores are recorded yet, so there is nothing to check.'}];
+  if(!out.length) add('ok', 'Every innings has a score and overs, the batters and bowlers add up to the team totals, and the wickets agree.');
+  return out;
+}
+function gameChecksHtml(g){
+  const c = gameChecks(g), bad = c.filter(x=>x.k==='bad').length, warn = c.filter(x=>x.k==='warn').length;
+  const head = bad ? `Data check: ${plural(bad,'problem')} to look at.` : warn ? 'Data check: worth a look.' : 'Data check: all good.';
+  return `<div class="an-status ${bad||warn ? 'none' : 'ok'}"><b>${head}</b>${c.map(x=>`<div class="${x.k==='ok' ? '' : 'bad'}" style="${x.k==='warn' ? 'font-weight:500' : ''}">${x.k==='ok' ? '' : '• '}${esc(x.t)}</div>`).join('')}</div>`;
+}
 function anStatusHtml(g){
   const an = g.analyst, log = g.anLog || null;
   if(!an) return `<div class="an-status none">Analyst report: not added to this match yet. Add it with <b>Add match data</b> under Match info.${log && log.error ? ` <span class="bad">Last try: ${esc(log.error)}</span>` : ''}</div>`;
