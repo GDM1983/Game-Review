@@ -1214,7 +1214,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v101';
+const APP_BUILD = 'v102';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -3032,6 +3032,46 @@ function parseBbbTable(text){
   });
   return {balls, cards:[], unread};
 }
+/* The Cricket Analyst's "Ball by Ball Listing Report" (one row per delivery, in playing order):
+   "D S Ball Runs Score Striker Intention Movement Bowler O/R Speed Swing Dev |Swing| |Dev| Length Description"
+   e.g. "1 2 0.1 1W 0/1 Weibgen, H Attacks Front foot Dwarshuis, B O 132.5 4.12 1.38 4.12 1.38 5.88 False shot ..."
+   Runs: 4, 6 off the bat, 1W wide, 1N no ball, 2B byes, 1LB leg bye, blank = none. Score is wickets/runs, so every
+   ball is checked against the running score. A wicket reads "Khawaja, U: Out - B" (B C LB RO ST). Names are cut short. */
+function parseBbbListing(lines){
+  const balls = [], unread = [];
+  const ROW = /^(\d+)\s+(\d+)\s+(\d+)\.(\d+)\s+(?:(\d+)(LB|NB|W|B|N)?\s+)?(\d+)\/(\d+)\s+(.+)$/;
+  const INT = /\s(Attacks|Neutral|Defends|No shot|Leaves|Leave|Blocks)\s/;
+  const MOVE = /^(Front foot|Back foot|Backs away|Moves in front|Deep in crease|Down the track|Ducks|Steps away|Steps across|Walks|Skips|Stays|Leans)\s+/;
+  const WAY = {B:'Bowled', C:'Caught', LB:'LBW', RO:'Run Out', ST:'Stumped', HW:'Hit Wicket', HB:'Hit The Ball Twice', OF:'Obstructing The Field', RT:'Retired', TO:'Timed Out', HT:'Handled The Ball'};
+  let team = '', prev = 0, prevW = 0, any = false;
+  for(const l of lines){
+    const h = l.match(/^([A-Z][A-Z .'&-]+?)\s+(\d)(?:ST|ND|RD|TH)\s+INNINGS\b/); if(h && !team) team = h[1].toLowerCase().replace(/\b\w/g,c=>c.toUpperCase()).replace(/ M$/,' Men').replace(/ W$/,' Women');
+    const m = l.match(ROW); if(!m) continue;
+    let rest = m[9], im = rest.match(INT); if(!im) { unread.push(l.slice(0,90)); continue; }
+    const striker = rest.slice(0, im.index).trim(); rest = rest.slice(im.index + im[0].length).replace(MOVE,'');
+    const bm = rest.match(/^(.+?,\s?[A-Z]{0,3})\s+(O|R)\s+(-?\d[\d.]*)\s*(.*)$/); if(!bm){ unread.push(l.slice(0,90)); continue; }
+    const bowler = bm[1], desc = bm[4].replace(/^(?:-?\d+(?:\.\d+)?\s+){0,6}/,'');
+    const wk = desc.match(/^(.+?):\s*Out\s*-\s*([A-Z]{1,2})\b/);
+    const n = +m[5] || 0, sfx = m[6] || '', wkts = +m[7], runs = +m[8];
+    const b = {ov: m[3]+'.'+m[4], over: +m[3]+1, bowler, batter: striker, out:false, how:'', bat:0, nb:0, wd:0, b:0, lb:0};
+    if(sfx==='W') b.wd = n; else if(sfx==='LB') b.lb = n; else if(sfx==='B') b.b = n; else if(sfx==='N' || sfx==='NB'){ b.nb = 1; b.bat = Math.max(0, n-1); } else b.bat = n;
+    const delta = runs - prev;
+    if(delta !== b.bat+b.nb+b.wd+b.b+b.lb){ unread.push(`${b.ov} runs ${b.bat+b.nb+b.wd+b.b+b.lb} but the score moved by ${delta}`); if(!sfx) b.bat = Math.max(0, delta); }
+    if(wk || wkts > prevW){ b.out = true; b.how = WAY[wk && wk[2]] || 'Out'; if(wk && wk[1].trim()!==striker) b.dismissed = wk[1].trim(); }
+    prev = runs; prevW = wkts; any = true; balls.push(b);
+  }
+  // names arrive as "Weibgen, H", sometimes cut short ("Labuschagne,"): make them "H Weibgen", borrowing a cut-off name's initial when it is unambiguous
+  const seen = {};
+  const raw = nm=>{ const x = (nm||'').split(','); return {sur:x[0].trim(), ini:(x[1]||'').trim()}; };
+  const note = nm=>{ const {sur, ini} = raw(nm); if(!ini) return; const k = (sur+'|'+ini[0]).toLowerCase(); if(!seen[k] || ini.length > seen[k].ini.length) seen[k] = {sur, ini}; };
+  balls.forEach(b=>{ note(b.batter); note(b.bowler); if(b.dismissed) note(b.dismissed); });
+  const nice = nm=>{ if(!nm) return nm; const {sur, ini} = raw(nm);
+    if(ini){ const s = seen[(sur+'|'+ini[0]).toLowerCase()]; return `${(s||{ini}).ini} ${sur}`; }
+    const c = Object.values(seen).filter(s=>s.sur.toLowerCase()===sur.toLowerCase()); return c.length===1 ? `${c[0].ini} ${sur}` : sur; };
+  balls.forEach(b=>{ b.batter = nice(b.batter); b.bowler = nice(b.bowler); if(b.dismissed) b.dismissed = nice(b.dismissed); });
+  const last = balls[balls.length-1];
+  return {balls, cards:[], unread, team: any ? team : '', topScore: last ? {over: last.over, runs: prev, wkts: prevW} : null};
+}
 /* cricket.com.au ball by ball, latest ball first:  "18.4" / "OUT! Jack Edwards to Callum Vidler. Reverse in swinger yorker, leg stump ... Callum Vidler Bowled for 6."
    a ball is "Bowler to Batter. <what happened>"; the result is in the closing "... for 4 runs" / "for no run" / "for 1 wides"; a wicket is followed by the batter's card. */
 function parseBbbCA(lines){
@@ -3106,9 +3146,10 @@ function parseBallByBall(text){
     balls.push(ball);
   }
   // whichever reading finds the most deliveries wins: PlayCricket (either layout), any commentary, any table
-  const others = [parseBbbNew(lines), parseBbbBlocks(lines), parseBbbTable(text), parseBbbCA(lines)];
+  const others = [parseBbbNew(lines), parseBbbBlocks(lines), parseBbbTable(text), parseBbbCA(lines), parseBbbListing(lines)];
   const score = x=> x.balls.length - 2*x.unread.length;   // deliveries understood, not just found
   const best = others.reduce((m,x)=> score(x) > score(m) + Math.max(2, m.balls.length*0.02) ? x : m, {balls, cards, unread});
+  if(best.team && !team) team = best.team; if(best.topScore && topScore===null) topScore = best.topScore;
   if(best.balls!==balls){ balls.length = 0; cards.length = 0; unread.length = 0; balls.push(...best.balls); cards.push(...best.cards); unread.push(...best.unread); }
   // the page lists the latest ball first; put them in playing order
   const key = x=>{ const [o,b] = x.ov.split('.'); return +o*10 + +b; };
@@ -4462,6 +4503,18 @@ function adText(text){
   if(k==='bbb'){ openFill(); const t = document.getElementById('bbb-text'); if(t) t.value = text; bbbRead(text); toast('Read as ball by ball'); }
   else { openScorecardFill(); const t = document.getElementById('sc-text'); if(t) t.value = text; scRead(text); toast('Read as a scorecard'); }
 }
+/* a PDF's text, one line per printed row (columns kept in order) */
+async function adPdfRows(file){
+  const lib = await loadPdfJs(), pdf = await lib.getDocument({data: new Uint8Array(await file.arrayBuffer())}).promise, out = [];
+  for(let pn = 1; pn <= pdf.numPages; pn++){
+    const tc = await (await pdf.getPage(pn)).getTextContent();
+    const items = tc.items.filter(it=>it.str && it.str.trim()).map(it=>({s:it.str.replace(/\u00a0/g,' '), x:it.transform[4], y:it.transform[5], h:Math.abs(it.transform[3])||8}));
+    const rows = [];
+    items.sort((a,b)=>b.y-a.y || a.x-b.x).forEach(it=>{ const r = rows.find(r=>Math.abs(r.y-it.y) <= Math.max(2, it.h*0.35)); if(r) r.items.push(it); else rows.push({y:it.y, items:[it]}); });
+    rows.sort((a,b)=>b.y-a.y).forEach(r=>out.push(r.items.sort((a,b)=>a.x-b.x).map(i=>i.s.trim()).join(' ')));
+  }
+  return out.join('\n');
+}
 async function adFile(file){
   if(!file) return;
   if(/\.html?$/i.test(file.name||'') || /html/.test(file.type||'')){ closeModal(); importAnalyst(file); return; }
@@ -4471,6 +4524,7 @@ async function adFile(file){
     let txt = '';
     for(let pn = 1; pn <= Math.min(pdf.numPages, 4); pn++){ const tc = await (await pdf.getPage(pn)).getTextContent(); txt += tc.items.map(i=>i.str).join(' ') + '\n'; }
     if(/TOP STANDS/.test(txt) && /FALL OF WICKETS/.test(txt)){ const full = await psPdfText(file); if(psIsReport(full)){ openPlayStats(full); return; } }
+    if(/BALL BY BALL LISTING REPORT/i.test(txt)){ const text = await adPdfRows(file); closeModal(); openFill(); const t = document.getElementById('bbb-text'); if(t) t.value = text; bbbRead(text); toast('Read as the analyst ball by ball listing'); return; }
     const isScorecard = /fall of wickets/i.test(txt) && /batting/i.test(txt) && /bowling/i.test(txt);
     closeModal();
     if(isScorecard){ openScorecardFill(); scPdf(file); } else importAnalyst(file);
