@@ -1047,7 +1047,7 @@ function md_innScore(g, k){
   const x = sessTotals(g)[k], dec = g.dec && g.dec[k] ? ' dec' : '';
   if((g.anSrc||{})['score:'+k] && g.scores && g.scores[k]) return g.scores[k] + dec;   // the official score: analyst report, or the scorecard header of the paste
   if(x && x.n) return `${x.w}/${x.r}${dec}`;
-  return (g.scores && g.scores[k]) || '';
+  return g.scores && g.scores[k] ? g.scores[k] + dec : '';
 }
 function anInnOvers(g, k){   // the overs the analyst recorded for this innings (not when it only coded part of it)
   const n = +k[1], q = k[0]==='q', i = ((g.analyst||{}).innings||[]).find(x=>!!x.qld===q && x.n===n);
@@ -1066,7 +1066,21 @@ function md_innScoresInner(){
     return `<div class="is-cell"><div class="it-h">${esc(l)}</div><div class="is-v">${esc(sc||'–')}</div>
       <div class="is-foot"><span>${ov?ov+' ov':''}</span>${(()=>{ const m = String(sc||'').match(/^(\d+)\//); return m && +m[1]<10; })()?`<label class="no-toggle"><input type="checkbox" ${g.dec&&g.dec[k]?'checked':''} onchange="setDec('${k}',this.checked)">Declared</label>`:''}</div></div>`; }).join('')}</div>`;
 }
-function setDec(k, on){ const g=G(); g.dec = g.dec||{}; g.dec[k] = on; touchGame(g); live(); }
+function setDec(k, on){ const g=G(); g.dec = g.dec||{}; g.dec[k] = on; (g.decSrc = g.decSrc||{})[k] = 'man'; touchGame(g); live(); }
+/* A multi-day innings that ended with wickets in hand and was followed by another innings was a declaration (or forfeit). Read from the analyst's innings order;
+   a tick made by hand, or the scorecard's own "d", is left alone. */
+function anDeclare(g){
+  if(!g || !g.analyst || isLtd(g)) return false;
+  const ai = g.analyst.innings||[]; if(ai.length<2 || !ai.every(x=>x.inn && x.n)) return false;
+  const sorted = ai.slice().sort((a,b)=>a.inn-b.inn); if(!(sorted[0].inn===1 && sorted.every((x,i)=>x.inn===i+1))) return false;
+  g.dec = g.dec||{}; const src = g.decSrc = g.decSrc||{}; let changed = false;
+  sorted.forEach((x,i)=>{
+    const k = (x.qld?'q':'o')+x.n, m = String(x.score||'').match(/^(\d+)\/(\d+)/); if(!m || x.partial) return;   // the analyst writes runs/wickets
+    if(src[k]==='man' || (g.dec[k]!==undefined && src[k]!=='an')) return;
+    const dec = +m[2] < 10 && i < sorted.length-1;
+    if(g.dec[k]!==dec){ g.dec[k] = dec; changed = true; } src[k] = 'an'; });
+  return changed;
+}
 function playerNames(s){
   const set = new Map();
   s.games.forEach(g=>[...g.batters,...g.bowlers].forEach(p=>{ const n=(p.name||'').trim(); if(n && !set.has(pkey(n))) set.set(pkey(n), n); }));
@@ -1235,7 +1249,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v111';
+const APP_BUILD = 'v112';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1838,7 +1852,8 @@ function md_sessionPanel(g){
   </div>`;
 }
 function openMatch(id, tab){ DT_SEL = {}; SC_SEL = {}; view = resetView('match'); view.gameId=id;
-  { const g1 = (S()&&S().games||[]).find(x=>x.id===id); if(g1){ try{ if(autoMergeDups(g1)){ touchGame(g1); toast('Merged players who were in this match twice'); } }catch(e){ console.warn(e); } } }   // the same person under two spellings becomes one
+  { const g1 = (S()&&S().games||[]).find(x=>x.id===id); if(g1){ try{ if(autoMergeDups(g1)){ touchGame(g1); toast('Merged players who were in this match twice'); } }catch(e){ console.warn(e); } } }
+  { const g2 = (S()&&S().games||[]).find(x=>x.id===id); if(g2){ try{ if(anDeclare(g2)) touchGame(g2); }catch(e){ console.warn(e); } } }   // declarations, read from the analyst's innings   // the same person under two spellings becomes one
   { const g0 = (S()&&S().games||[]).find(x=>x.id===id); if(g0 && (g0.bbb || g0.analyst)){ try{ if(g0.analyst) anRepairNotes(g0.analyst); const a = (g0.analyst ? anDedupeSolo(g0) : false) | bbbRefile(g0); if(autoDismissals(g0) || a) touchGame(g0); }catch(e){} } } view.tab=tab||'summary'; openPlayers.clear(); render(); window.scrollTo(0,0); }
 function setTab(t){ view.tab = t; view.addingMetric=false; render(); }
 function setSTab(t){ view.stab = t; view.player = null; render(); }
@@ -4400,6 +4415,8 @@ function gameChecks(g){
   ((g.analyst||{}).innings||[]).forEach(i=>{ const k = (i.qld ? 'q' : 'o') + i.n; if(ks.includes(k) && !pr(innScore(g,k))) add('warn', `${i.qld ? 'Our batting' : 'Their batting'}${ltd ? '' : ' ('+ord(i.n)+' innings)'}: the analyst has this innings${i.partial ? ' but only part of it was coded' : ''}, and the match has no score for it.`); });
   { const dp = dupPlayers(g); if(dp.length>1) add('bad', `${plural(dp.length,'player')} entered twice under different spellings.`, `<button class="ghost-btn" style="padding:2px 8px;margin-left:6px" onclick="mergeAllDups()">Merge all</button>`); }
   dupPlayers(g).forEach(d=>add('bad', `"${d.a.name}" and "${d.b.name}" look like the same ${d.list==='batters'?'batter':'bowler'}, so their figures are counted twice.`, `<button class="ghost-btn" style="padding:2px 8px;margin-left:6px" onclick="mergePlayers('${d.list}','${d.a.id}','${d.b.id}')">Merge</button>`));
+  if(!ltd){ const order = dtOrder(g).filter(k=>pr(innScore(g,k)));
+    order.forEach((k,i)=>{ const sc = pr(innScore(g,k)); if(sc && i<order.length-1 && sc.w<10 && !(g.dec&&g.dec[k])) add('warn', `${k[0]==='q'?'Our batting':'Their batting'} (${ord(+k[1])} innings): ${sc.w} wickets down and not the last innings, so it looks like a declaration. Tick Dec in Match info if so.`); }); }
   if(!played && !out.length) return [{k:'warn', t:'No innings scores are recorded yet, so there is nothing to check.'}];
   if(!out.length) add('ok', 'Every innings has a score and overs, the batters and bowlers add up to the team totals, and the wickets agree.');
   return out;
@@ -4648,6 +4665,7 @@ async function importAnalyst(file, ready){
     let done; try{ done = anApply(g); }catch(e){ console.warn(e); problems.push('figures: '+(e.message||e)); done = []; }
     try{ anFillFielding(g); }catch(e){ console.warn(e); problems.push('fielding: '+(e.message||e)); }
     try{ autoMergeDups(g); }catch(e){ console.warn(e); }
+    try{ anDeclare(g); }catch(e){ console.warn(e); }
     g.anLog = {at:new Date().toISOString(), bat:A.bat.length, bowl:A.bowl.length, problems};
     touchGame(g); touchSeason(S()); render();
     toast(`Analyst report ${again ? 'updated' : 'added'}: read ${A.bat.length} batters (${A.bat.filter(x=>x.wheel&&x.wheel.length).length} with wagon wheels) and ${A.bowl.length} bowlers (${A.bowl.filter(x=>x.pitch&&x.pitch.length).length} with pitch maps). ${done.join(', ')}`);
