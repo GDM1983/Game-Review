@@ -1061,7 +1061,7 @@ function md_innOvers(g, k){
 function md_scoresLine(g){ return {q:[innScore(g,'q1'),innScore(g,'q2')].filter(Boolean).join(' & '), o:[innScore(g,'o1'),innScore(g,'o2')].filter(Boolean).join(' & ')}; }
 function md_innScoresInner(){
   const g = G(), o = g.opponent || 'Opponent', t = sessTotals(g);
-  const cells = [['q1','QLD 1st innings'],['o1',o+' 1st innings'],['q2','QLD 2nd innings'],['o2',o+' 2nd innings']];
+  const lab = {q1:'QLD 1st innings', o1:o+' 1st innings', q2:'QLD 2nd innings', o2:o+' 2nd innings'}, cells = dtOrder(g).map(k=>[k, lab[k]]);   // in the order they batted
   return `<div class="is-grid">${cells.map(([k,l])=>{ const sc = innScore(g,k), ov = innOvers(g,k);
     return `<div class="is-cell"><div class="it-h">${esc(l)}</div><div class="is-v">${esc(sc||'–')}</div>
       <div class="is-foot"><span>${ov?ov+' ov':''}</span>${(()=>{ const m = String(sc||'').match(/^(\d+)\//); return m && +m[1]<10; })()?`<label class="no-toggle"><input type="checkbox" ${g.dec&&g.dec[k]?'checked':''} onchange="setDec('${k}',this.checked)">Declared</label>`:''}</div></div>`; }).join('')}</div>`;
@@ -1235,7 +1235,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v109';
+const APP_BUILD = 'v110';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1315,7 +1315,7 @@ function rateLbl(side){ return side==='bat' ? 'S/R' : 'E/R'; }
 function pct(n, d){ return d>0 ? Math.round(n/d*100)+'%' : '–'; }
 function dotPct(t){ return pct(t.dots, t.db); }                     // dots ÷ balls
 function bndPct(t){ return pct(t.fours*4 + t.sixes*6, t.br); }      // runs from 4s and 6s ÷ total runs
-function sideOrder(g){ return g.battedFirst==='bowl' ? ['bowl','bat'] : ['bat','bowl']; }
+function sideOrder(g){ return firstBatOf(g)==='bowl' ? ['bowl','bat'] : ['bat','bowl']; }
 function sideTitle(g, side){ return side==='bat' ? 'QLD batting' : `${g.opponent||'Opponent'} batting`; }
 function lo_innScore(g, k){
   if(k!=='q1' && k!=='o1') return '';
@@ -1689,9 +1689,12 @@ function tallyText(t){ return `Won ${t.won}, even ${t.even}, lost ${t.lost}`; }
 
 /* ---- Sessions from the ball by ball: you give the over each session ended at, the deliveries do the rest ---- */
 const BREAKS = [[1,'Lunch'],[2,'Tea'],[3,'Stumps']];
-function firstBatOf(g){ if(g.firstBat) return g.firstBat; if(g.battedFirst) return g.battedFirst; const a = g.analyst && g.analyst.innings && g.analyst.innings[0]; return a ? (a.qld ? 'bat' : 'bowl') : ''; }
+function firstBatOf(g){
+  // the analyst's own innings order is the record of who batted first; a hand-set choice still wins, then the scorecard and ball by ball
+  if(g.firstBatSrc!=='man'){ const f = g.analyst && g.analyst.innings && g.analyst.innings.find(x=>x.inn===1); if(f) return f.qld ? 'bat' : 'bowl'; }
+  if(g.firstBat) return g.firstBat; if(g.battedFirst) return g.battedFirst; const a = g.analyst && g.analyst.innings && g.analyst.innings[0]; return a ? (a.qld ? 'bat' : 'bowl') : ''; }
 function setBreak(key, v){ const g = G(); g.sessBreaks = g.sessBreaks||{}; g.sessBreaks[key] = v; touchGame(g); }
-function setFirstBat(v){ const g = G(); g.firstBat = g.firstBat===v ? '' : v; touchGame(g); render(); }
+function setFirstBat(v){ const g = G(); g.firstBat = firstBatOf(g)===v && g.firstBatSrc==='man' ? '' : v; g.firstBatSrc = g.firstBat ? 'man' : ''; touchGame(g); render(); }
 function sessBreaksHtml(g){ return ''; }
 /* ---- Sessions from the score at each break ----
    The bottom box of each day is the scoreboard: at Lunch, Tea or Stumps type each innings' score as it stands
@@ -2139,7 +2142,7 @@ function md_matchHeroInner(g){
   const o = g.opponent || 'Opponent';
   const meta = [g.venue, fmtDate(g.date)].filter(Boolean).join(', ');
   const url = safeUrl(g.scorecardUrl);
-  const cells = [['q1','QLD 1st innings'],['o1',o+' 1st innings'],['q2','QLD 2nd innings'],['o2',o+' 2nd innings']];
+  const lab = {q1:'QLD 1st innings', o1:o+' 1st innings', q2:'QLD 2nd innings', o2:o+' 2nd innings'}, cells = dtOrder(g).map(k=>[k, lab[k]]);   // in the order they batted
   return `<div class="snap-top">
       <div><div class="snap-round">${LE('gs.round')} ${esc(g.round||'–')}, Season ${esc(S().name)}</div>
         <div class="snap-name">v ${esc(g.opponent||'Opponent TBC')}</div>
@@ -6019,7 +6022,7 @@ function squadRows(g){
 }
 function teamSummaryPage(g, full){
   const o = g.opponent || 'Opponent', sc = scoresLine(g), prog = g._prog || progShort(S().programId);
-  const order = isLtd(g) ? sideOrder(g).map(sd=>sd==='bat'?'q1':'o1') : ['q1','o1','q2','o2'];
+  const order = isLtd(g) ? sideOrder(g).map(sd=>sd==='bat'?'q1':'o1') : dtOrder(g);   // in the order they batted
   const scoreRows = order.map(k=>{ const v = innScore(g,k); if(!v) return null; const ov = innOvers(g,k); const lab = k[0]==='q' ? 'QLD' : o;
     return {cells:[`<b>${esc(lab)}</b>${isLtd(g)?'':` <span class="rv-mut">${k[1]==='1'?'1st':'2nd'} innings</span>`}`, esc(v), ov?esc(ov)+' ov':'']}; }).filter(Boolean);
   const cards = [];
