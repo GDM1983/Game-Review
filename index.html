@@ -659,7 +659,7 @@ const KPI_DEFAULTS = [
 function kpiFor(m, g){ return !m.formats || m.formats.includes(fmtOf(g)); }
 /* The Bulls and Heat play the same formats as the 2nd XI and U19, so their seasons start from the 2nd XI's settings (milestones, bowling KPIs, removed KPIs) */
 function sharedSettingsFor(prog){
-  if(!['bulls','heat'].includes(prog) || typeof db==='undefined' || !db || !db.seasons) return null;
+  if(prog==='2xi' || typeof db==='undefined' || !db || !db.seasons) return null;
   const ss = db.seasons.filter(s=>s.programId==='2xi' && !s.stub);
   return ss.find(s=>s.id===(db.programSeason||{})['2xi']) || ss.find(s=>!s.archived) || ss[0] || null;
 }
@@ -728,10 +728,7 @@ function normPrograms(){
   if(!db.programSeason) db.programSeason = {};
   let added = false;
   PROGRAMS.forEach(p=>{ if(!db.seasons.some(s=>s.programId===p)){ db.seasons.push(newSeason('2026/27', null, p)); added = true; } });
-  db.seasons.filter(s=>(s.programId==='bulls' || s.programId==='heat') && !s.inheritedFrom).forEach(s=>{   // a Bulls or Heat season made before this: take the 2nd XI's settings once
-    const sh = sharedSettingsFor(s.programId); if(!sh) return;
-    s.batMilestoneTypes = sh.batMilestoneTypes.slice(); s.bowlMilestoneTypes = sh.bowlMilestoneTypes.slice();
-    s.bowlMetrics = sh.bowlMetrics.map(m=>({...m, formats:(m.formats||[]).slice()})); s.removedKpis = (sh.removedKpis||[]).slice(); s.inheritedFrom = sh.id; added = true; });
+  db.seasons.filter(s=>s.programId==='2xi' && !s.archived && !s.stub).forEach(src=>{ if(alignSettings(src)) added = true; });   // the 2nd XI leads; every tab follows
   const cur = db.seasons.find(s=>s.id===db.activeSeasonId);
   if(!cur || cur.programId!==P()){ const ps = PS(); const pick = ps.find(s=>s.id===db.programSeason[P()]) || ps.find(s=>!s.archived) || ps[0]; db.activeSeasonId = pick.id; }
   db.programSeason[P()] = db.activeSeasonId;
@@ -848,7 +845,19 @@ function writeLocal(){ try{ localStorage.setItem(LS_DATA, JSON.stringify(db)); }
 
 const snapSent = new Map();
 function touchGame(g, s){ s = s||S(); dirty.add(`g:${s.id}:${g.id}`); schedule(); }
-function touchSeason(s){ s = s||S(); dirty.add('s:'+s.id); schedule(); }
+/* ONE SET OF SETTINGS FOR THE WHOLE PROGRAM: milestones, bowling KPIs (and their labels) and removed KPIs are the same in every tab for a season of the same name.
+   Whatever tab you change them in is copied to the others, so U17, U19, 2nd XI, Bulls and Heat always read the same. */
+const SETTING_KEYS = ['batMilestoneTypes','bowlMilestoneTypes','bowlMetrics','removedKpis'];
+function alignSettings(src){
+  let n = 0; if(!src || typeof db==='undefined' || !db.seasons) return 0;
+  db.seasons.forEach(t=>{
+    if(t===src || t.stub || t.archived || t.name!==src.name || !PROGRAMS.includes(t.programId)) return;
+    if(SETTING_KEYS.every(k=>JSON.stringify(t[k])===JSON.stringify(src[k]))) return;
+    SETTING_KEYS.forEach(k=>{ t[k] = JSON.parse(JSON.stringify(src[k]===undefined ? [] : src[k])); });
+    dirty.add('s:'+t.id); n++; });
+  return n;
+}
+function touchSeason(s){ s = s||S(); if(s && !s.archived) alignSettings(s); dirty.add('s:'+s.id); schedule(); }
 function touchIndex(){ dirty.add('i'); schedule(); }
 function markAllDirty(){
   dirty.add('i');
@@ -933,6 +942,7 @@ async function loadSeason(s){
   }));
   Object.assign(s, rec, {stub:false, _bin:s._bin, games:games.filter(Boolean)});
   normSeason(s);
+  try{ const src = s.programId==='2xi' ? s : db.seasons.find(x=>x.programId==='2xi' && !x.stub && !x.archived && x.name===s.name); if(src && !s.archived) alignSettings(src); }catch(e){ console.warn(e); }
 }
 /* One-off, once per device: matches this browser holds that the cloud doesn't (made while an older JSONBin copy
    of the app was live, 3-4 Nov 2026) are added to the cloud. Nothing already in the cloud is changed. */
@@ -1225,7 +1235,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v106';
+const APP_BUILD = 'v107';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
