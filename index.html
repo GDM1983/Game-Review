@@ -567,7 +567,7 @@ const LS_CFG  = 'qb2xi-review:cfg:v1';
 /* ============================= LABELS (editable in Settings) ============================= */
 const LABEL_DEFS = [
   {group:'Header', items:[
-    ['app.org','Queensland Cricket'],['app.platform','Season Review Platform'],['prog.2xi','Queensland Bulls 2nd XI'],['prog.u17','Queensland U17'],['prog.u19','Queensland U19'],
+    ['app.org','Queensland Cricket'],['app.platform','Season Review Platform'],['prog.2xi','Queensland Bulls 2nd XI'],['prog.u17','Queensland U17'],['prog.u19','Queensland U19'],['prog.bulls','Queensland Bulls'],['prog.heat','Brisbane Heat'],
     ['nav.matches','Match review'],['nav.season','Season review'],
     ['stat.played','Games played'],['stat.wins','Wins'],['stat.losses','Losses'],['stat.draws','Draws']]},
   {group:'Match review page', items:[
@@ -625,13 +625,16 @@ let saveTimer = null, pushing = false, syncState = 'local';
 /* ============================= FACTORIES ============================= */
 function uid(){ return Math.random().toString(36).slice(2,10); }
 /* ---- Programs (header tabs) and match formats ---- */
-const PROGRAMS = ['2xi','u17','u19'];
-const PROG_SHORT = {'2xi':'2nd XI', u17:'U17', u19:'U19'};
+const PROGRAMS = ['2xi','u17','u19','bulls','heat'];
+const PROG_SHORT = {'2xi':'2nd XI', u17:'U17', u19:'U19', bulls:'Bulls', heat:'Heat'};
+/* The formats each program plays: Bulls play four-day and 50-over, Heat play T20. */
+const PROG_FORMATS = {bulls:['multi','od'], heat:['t20']};
+function progFormats(p){ return PROG_FORMATS[p||P()] || FORMAT_KEYS; }
 function progShort(p){ return PROG_SHORT[p] || '2nd XI'; }
 function P(){ return PROGRAMS.includes(db.activeProgram) ? db.activeProgram : '2xi'; }
 function progName(p){ return L('prog.'+(p||P())); }
 function PS(){ return db.seasons.filter(s=>s.programId===P()); }
-function isYouth(p){ return (p||P())!=='2xi'; }
+function isYouth(p){ return ['u17','u19'].includes(p||P()); }
 const FORMATS = {
   multi:{label:'Multi-day', short:'Multi-day'},
   od:{label:'One-day (50 overs)', short:'One-day', blocks:['1–10','11–20','21–30','31–40','41–50'], balls:[60,60,60,60,60],
@@ -641,7 +644,7 @@ const FORMATS = {
 const FORMAT_KEYS = ['multi','od','t20'];
 function fmtOf(g){ return FORMATS[g && g.format] ? g.format : 'multi'; }
 function isLtd(g){ return fmtOf(g)!=='multi'; }
-function defaultFormat(p){ return isYouth(p) ? 'od' : 'multi'; }
+function defaultFormat(p){ return progFormats(p)[0] && PROG_FORMATS[p] ? PROG_FORMATS[p][0] : isYouth(p) ? 'od' : 'multi'; }
 /* Bowling KPIs, each tagged with the formats it applies to. */
 const KPI_DEFAULTS = [
   {id:'maidens', label:'Maidens', kind:'overs', formats:['multi','od','t20']},
@@ -1211,7 +1214,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v98';
+const APP_BUILD = 'v99';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1839,12 +1842,14 @@ function setFormat(f){
   toast(`Format set to ${FORMATS[f].label}`);
 }
 function addMatch(){
+  const fm = progFormats(P());
+  if(fm.length===1){ createMatch(fm[0]); return; }   // Heat only play T20
   const d = defaultFormat(P());
   document.getElementById('modal-root').innerHTML = `
   <div class="modal-back" onclick="if(event.target===this)closeModal()">
     <div class="modal" role="dialog" aria-modal="true" aria-label="Match format" style="max-width:420px;">
       <div class="modal-head"><div class="modal-title">${esc(progShort(P()))} match format</div><button class="icon-btn" onclick="closeModal()" aria-label="Close">×</button></div>
-      <div class="modal-body"><div class="fmt-pick">${[d, ...FORMAT_KEYS.filter(f=>f!==d)].map(f=>`<button onclick="createMatch('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div></div>
+      <div class="modal-body"><div class="fmt-pick">${[d, ...fm.filter(f=>f!==d)].map(f=>`<button onclick="createMatch('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div></div>
     </div>
   </div>`;
 }
