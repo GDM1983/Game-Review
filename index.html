@@ -1214,7 +1214,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v103';
+const APP_BUILD = 'v104';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -3037,35 +3037,44 @@ function parseBbbTable(text){
 function nameParts(n){
   let t = String(n||'').replace(/\s+/g,' ').trim(); if(!t) return null;
   if(/,/.test(t)){ const [a,b] = t.split(','); t = `${(b||'').trim()} ${a.trim()}`.trim(); }
-  const w = t.split(' '); if(w.length<2) return null;
-  const first = w[0].replace(/\./g,''), isInit = /^[A-Z]{1,3}$/.test(first);
-  return {first, init:isInit, sur:w.slice(1).join(' ').toLowerCase().replace(/[^a-z ]/g,'')};
+  const w = t.split(' '), sur = w[w.length-1].toLowerCase().replace(/[^a-z]/g,'');
+  if(w.length<2) return {single:true, sur, first:'', ini:'', init:false};
+  const given = w.slice(0,-1).map(x=>x.replace(/\./g,'')), first = given[0], init = given.length===1 && /^[A-Z]{1,3}$/.test(first);
+  return {single:false, sur, first:first.toLowerCase(), init, ini: init ? first.toUpperCase() : given.map(x=>x[0]).join('').toUpperCase()};
 }
+/* "Timothy Blake Robinson" = "TB Robinson" = "T Robinson" = "Robinson, T"; a bare "Labuschagne" matches any one Labuschagne */
 function samePerson(a, b){
   if(!a || !b) return false; if(pkey(a)===pkey(b)) return true;
-  const A = nameParts(a), B = nameParts(b); if(!A || !B || A.sur!==B.sur) return false;
-  const x = A.first.toLowerCase(), y = B.first.toLowerCase(); if(x[0]!==y[0]) return false;
-  if(A.init || B.init) return x.startsWith(y) || y.startsWith(x) || (A.init && !B.init) || (B.init && !A.init);
-  return x.startsWith(y) || y.startsWith(x);
+  const A = nameParts(a), B = nameParts(b); if(!A || !B || !A.sur || A.sur!==B.sur) return false;
+  if(A.single || B.single) return true;
+  if(!A.init && !B.init) return A.first.startsWith(B.first) || B.first.startsWith(A.first);
+  return A.ini.startsWith(B.ini) || B.ini.startsWith(A.ini);
 }
 /* the entry in a list for this name: the exact spelling, else the one other spelling of the same person (never a guess between two) */
 function findPlayerByName(list, name){
   const k = pkey(name), exact = list.find(q=>pkey(q.name)===k); if(exact) return exact;
   const hits = list.filter(q=>samePerson(q.name, name)); return hits.length===1 ? hits[0] : null;
 }
-const nameRank = n=>{ const p = nameParts(n); return p ? (p.init ? p.first.length : 10 + p.first.length) : 0; };   // fuller name = higher
+const nameRank = n=>{ const p = nameParts(n); return !p || p.single ? 0 : p.init ? p.first.length : 10 + p.first.length; };   // fuller name = higher
 /* the same person entered twice in one match: pairs within the batters and within the bowlers (same side only) */
 function dupPlayers(g){
   const out = [];
   ['batters','bowlers'].forEach(list=>{ const L = g[list];
     for(let i=0;i<L.length;i++) for(let j=i+1;j<L.length;j++){
       if(!L[i].name || !L[j].name) continue;
-      if(samePerson(L[i].name, L[j].name) && isOppName(g, L[i].name)===isOppName(g, L[j].name)) out.push({list, a:L[i], b:L[j]}); } });
+      if(!samePerson(L[i].name, L[j].name) || isOppName(g, L[i].name)!==isOppName(g, L[j].name)) continue;
+      const pa = nameParts(L[i].name), pb = nameParts(L[j].name);
+      if((pa.single || pb.single) && L.filter(q=>{ const x = nameParts(q.name); return x && x.sur===pa.sur && isOppName(g,q.name)===isOppName(g,L[i].name); }).length !== 2) continue;
+      out.push({list, a:L[i], b:L[j]}); } });
   return out;
 }
 const PLAYER_FILLED = (p, list)=>Object.keys(p).filter(k=>/^i[12]/.test(k) && p[k]!=='' && p[k]!==false).length;
-function mergePlayers(list, idA, idB){
-  const g = G(), L = g[list], A = L.find(p=>p.id===idA), B = L.find(p=>p.id===idB); if(!A || !B) return;
+function mergePlayers(list, idA, idB){ const g = G(), n = mergeCore(g, list, idA, idB); if(n){ touchGame(g); render(); toast(`Merged into ${n}`); } }
+function mergeAllDups(){ const g = G(), n = autoMergeDups(g); if(n){ touchGame(g); render(); toast(`Merged ${plural(n,'duplicate')}`); } }
+/* after any import: the same person under two spellings becomes one entry */
+function autoMergeDups(g){ let n = 0, d; while((d = dupPlayers(g)[0]) && n<60){ mergeCore(g, d.list, d.a.id, d.b.id); n++; } return n; }
+function mergeCore(g, list, idA, idB){
+  const L = g[list], A = L.find(p=>p.id===idA), B = L.find(p=>p.id===idB); if(!A || !B) return '';
   // keep the entry with more figures; take the fuller name; fill any gap from the other
   const keep = PLAYER_FILLED(A,list) >= PLAYER_FILLED(B,list) ? A : B, drop = keep===A ? B : A;
   const name = nameRank(drop.name) > nameRank(keep.name) ? drop.name : keep.name, old = [keep.name, drop.name];
@@ -3076,7 +3085,7 @@ function mergePlayers(list, idA, idB){
   const swap = t=>(t||'').split(' & ').map(x=>old.some(o=>pkey(o)===pkey(x)) ? name : x).join(' & ');
   g.partnerships.forEach(p=>{ p.batters = swap(p.batters); });
   [...g.batMilestones, ...g.bowlMilestones].forEach(m=>{ if(old.some(o=>pkey(o)===pkey(m.player))) m.player = name; });
-  touchGame(g); render(); toast(`Merged into ${name}`);
+  return name;
 }
 /* The Cricket Analyst's "Ball by Ball Listing Report" (one row per delivery, in playing order):
    "D S Ball Runs Score Striker Intention Movement Bowler O/R Speed Swing Dev |Swing| |Dev| Length Description"
@@ -3484,6 +3493,7 @@ function scApply(){
   }
   bbbRefile(g);
   autoMilestones(g); autoKpis(g); autoDismissals(g);
+  autoMergeDups(g);
   touchGame(g); closeModal(); render();
   toast(`Filled ${qb?'QLD batting':'QLD bowling'}, ${n===1?'1st':'2nd'} innings from the scorecard`);
 }
@@ -3506,10 +3516,10 @@ function openFill(){
 function bbbMatchName(name, short){
   const g = G(), pool = [...new Set([...g.batters, ...g.bowlers].map(p=>(p.name||'').trim()).filter(Boolean).concat(playerNames(S())))];
   const exact = pool.find(n=>pkey(n)===pkey(name)); if(exact) return exact;
-  const src = (short||name).trim().split(/\s+/); const sur = src.slice(1).join(' ').toLowerCase(), ini = (src[0]||'')[0];
-  const hit = pool.filter(n=>{ const w = n.trim().split(/\s+/); return w.slice(1).join(' ').toLowerCase()===sur && (w[0]||'')[0]===ini; });
+  const hit = pool.filter(n=>samePerson(n, short||name));
   if(hit.length!==1) return name;
   const shortOnly = w=>w.trim().split(/\s+/)[0].length<=2;
+  if(nameParts(name) && nameParts(name).single) return hit[0];   // a bare surname takes the full name
   return (shortOnly(hit[0]) && !shortOnly(name)) ? name : hit[0];   // a full name beats an initial
 }
 /* once a full name is known, replace "S Geyer" style names already saved in this match */
@@ -3649,6 +3659,7 @@ function bbbApply(){
       const sk = (k.startsWith('bat')?'q':'o') + k.slice(-1), own = g.anOwn||{}, osrc = g.anSrc||{};
       if(osrc['score:'+sk]==='bbb'){ g.scores[sk] = ''; delete own['score:'+sk]; delete osrc['score:'+sk]; } }); }
   anFillHidden(g);
+  autoMergeDups(g);
   if(!bat && !isLtd(g)){
     const ph = {nb1:[1,20], midph:[21,80], nb2:[81,9999]};
     Object.entries(ph).forEach(([id,[a,b]])=>{ if(!s.bowlMetrics.some(m=>m.id===id)) return;
@@ -4350,6 +4361,7 @@ function gameChecks(g){
     if(am && (+am[1] !== sc.r || +am[2] !== sc.w)) add('warn', `${L}: the analyst data says ${am[1]}/${am[2]} (runs/wickets) but the match has ${sc.r} runs for ${sc.w}.`);
   });
   ((g.analyst||{}).innings||[]).forEach(i=>{ const k = (i.qld ? 'q' : 'o') + i.n; if(ks.includes(k) && !pr(innScore(g,k))) add('warn', `${i.qld ? 'Our batting' : 'Their batting'}${ltd ? '' : ' ('+ord(i.n)+' innings)'}: the analyst has this innings${i.partial ? ' but only part of it was coded' : ''}, and the match has no score for it.`); });
+  { const dp = dupPlayers(g); if(dp.length>1) add('bad', `${plural(dp.length,'player')} entered twice under different spellings.`, `<button class="ghost-btn" style="padding:2px 8px;margin-left:6px" onclick="mergeAllDups()">Merge all</button>`); }
   dupPlayers(g).forEach(d=>add('bad', `"${d.a.name}" and "${d.b.name}" look like the same ${d.list==='batters'?'batter':'bowler'}, so their figures are counted twice.`, `<button class="ghost-btn" style="padding:2px 8px;margin-left:6px" onclick="mergePlayers('${d.list}','${d.a.id}','${d.b.id}')">Merge</button>`));
   if(!played && !out.length) return [{k:'warn', t:'No innings scores are recorded yet, so there is nothing to check.'}];
   if(!out.length) add('ok', 'Every innings has a score and overs, the batters and bowlers add up to the team totals, and the wickets agree.');
@@ -4598,6 +4610,7 @@ async function importAnalyst(file, ready){
     try{ const q = A.teams.find(t=>QLD_TEAM_RE.test(t)) || A.teams[0]; if(q) addOppNames(g, [...A.bat, ...A.bowl].filter(x=>x.team && x.team!==q).map(x=>x.name), [...A.bat, ...A.bowl].filter(x=>x.team===q).map(x=>x.name)); }catch(e){ console.warn(e); problems.push('opposition names: '+(e.message||e)); }
     let done; try{ done = anApply(g); }catch(e){ console.warn(e); problems.push('figures: '+(e.message||e)); done = []; }
     try{ anFillFielding(g); }catch(e){ console.warn(e); problems.push('fielding: '+(e.message||e)); }
+    try{ autoMergeDups(g); }catch(e){ console.warn(e); }
     g.anLog = {at:new Date().toISOString(), bat:A.bat.length, bowl:A.bowl.length, problems};
     touchGame(g); touchSeason(S()); render();
     toast(`Analyst report ${again ? 'updated' : 'added'}: read ${A.bat.length} batters (${A.bat.filter(x=>x.wheel&&x.wheel.length).length} with wagon wheels) and ${A.bowl.length} bowlers (${A.bowl.filter(x=>x.pitch&&x.pitch.length).length} with pitch maps). ${done.join(', ')}`);
