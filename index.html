@@ -1235,7 +1235,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v108';
+const APP_BUILD = 'v109';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6786,6 +6786,7 @@ function renderSettings(openGroup){
         <div class="modal-section">
           <h3>Backup</h3>
           <div class="btn-row"><button class="ghost-btn" onclick="exportBackup()">Download backup</button>
+            <button class="ghost-btn" onclick="exportReviewData()" title="Every game of every tab in one file, for an end-of-competition or pathway review">Download data for review</button>
             <label class="ghost-btn" style="cursor:pointer;">Restore from backup<input type="file" accept="application/json,.json" style="display:none" onchange="importBackup(this.files[0])"></label></div>
         </div>
       </div>
@@ -6892,6 +6893,43 @@ function openAccountMR(){
 }
 window.addEventListener('qc-signed-in', ()=>{ if(db){ try{ writeLocal(); }catch(e){} } boot(); });
 window.addEventListener('qc-signed-out', ()=>{ setSync('signin'); });
+/* ============================= REVIEW DATA EXPORT =============================
+   One file with every game of every tab's current season, for an end-of-competition or pathway review. The competition is worked out from the tab and
+   the format, so nothing extra has to be filled in. The file holds figures, results, coach notes and each game's data-check findings. */
+const COMP_NAMES = {'heat:t20':'BBL', 'bulls:multi':'Sheffield Shield', 'bulls:od':'One-Day Cup', '2xi:multi':'2nd XI Four-Day', '2xi:t20':'2nd XI T20', '2xi:od':'2nd XI One-Day', 'u19':'U19 National Championships', 'u17':'U17 National Championships'};
+function compOf(prog, fmt){ const k = prog+':'+fmt, o = (db.labels||{})['comp.'+k] || (db.labels||{})['comp.'+prog]; return o || COMP_NAMES[k] || COMP_NAMES[prog] || `${PROG_SHORT[prog]||prog} ${(FORMATS[fmt]||{}).short||fmt}`; }
+function reviewGameRec(g, prog){
+  const ltd = isLtd(g), f = fmtOf(g), ks = ltd ? ['q1','o1'] : ['q1','o1','q2','o2'], inn = {};
+  ks.forEach(k=>{ inn[k] = {score: innScore(g,k)||'', overs: innOvers(g,k)||''}; });
+  const players = (list, keys)=>g[list].filter(p=>p.name).map(p=>{ const o = {name:p.name, ours: !isOppName(g,p.name)};
+    [1,2].forEach(n=>{ const x = {}; keys.forEach(k=>{ const v = p['i'+n+k]; if(v!=='' && v!==undefined && v!==false) x[k] = v; }); if(Object.keys(x).length) o['inn'+n] = x; }); return o; });
+  const rec = {competition: compOf(prog, f), tab: PROG_SHORT[prog], format: f, round: g.round, opponent: g.opponent, venue: g.venue, date: g.date, result: resShow(g), dls: !!g.dls, innings: inn,
+    batters: players('batters', ['r','b','no','d','f','s']), bowlers: players('bowlers', ['o','m','r','w','d','f','s']),
+    partnerships: g.partnerships.map(p=>({runs:p.runs, wicket:p.wicket, batters:p.batters, innings:p.innings})),
+    batMilestones: g.batMilestones.map(m=>({player:m.player, type:m.type, detail:m.detail, innings:m.innings})), bowlMilestones: g.bowlMilestones.map(m=>({player:m.player, type:m.type, detail:m.detail, innings:m.innings})),
+    fielding: Object.fromEntries(Object.entries(g.fielding||{}).filter(([k,v])=>v!=='' && !/^g\d/.test(k))), bowlKpis: g.bowlMetrics||{},
+    coach: {summary:g.summary, positives:g.positives, learnings:g.learnings, focus:g.focus, batting:g.battingSummary, bowling:g.bowlingSummary},
+    ballData: !!(g.analyst || g.bbb), dataCheck: gameChecks(g).filter(c=>c.k!=='ok').map(c=>c.t)};
+  try{ if(ltd){ rec.phases = {bat: phaseKpiCols(g,'bat'), bowl: phaseKpiCols(g,'bowl')}; } }catch(e){}
+  return rec;
+}
+async function exportReviewData(){
+  toast('Gathering every game…');
+  const keep = {s: db.activeSeasonId, p: db.activeProgram}, progs = [];
+  try{
+    for(const p of PROGRAMS){
+      const sid = (db.programSeason||{})[p], s = db.seasons.find(x=>x.id===sid) || db.seasons.find(x=>x.programId===p && !x.archived); if(!s) continue;
+      if(s.stub){ try{ await loadSeason(s); }catch(e){ console.warn(e); continue; } }
+      db.activeSeasonId = s.id; db.activeProgram = p;
+      const games = s.games.map(g=>{ try{ return reviewGameRec(g, p); }catch(e){ return {round:g.round, opponent:g.opponent, error:String(e.message||e)}; } });
+      progs.push({tab: PROG_SHORT[p], season: s.name, games});
+    }
+  } finally { db.activeSeasonId = keep.s; db.activeProgram = keep.p; }
+  const out = {exported: new Date().toISOString(), build: APP_BUILD, note: 'Figures per innings: batters r runs, b balls, no not out, d dots, f fours, s sixes; bowlers o overs, m maidens, r runs, w wickets, d dots, f fours, s sixes. innings q = our batting, o = their batting (1st/2nd). ours=false marks an opposition player.', tabs: progs};
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(out)], {type:'application/json'}));
+  a.download = `review-data-${new Date().toISOString().slice(0,10)}.json`; document.body.appendChild(a); a.click(); a.remove();
+  toast(`Exported ${progs.reduce((n,x)=>n+x.games.length,0)} games`);
+}
 function exportBackup(){
   const blob = new Blob([JSON.stringify(db, null, 2)], {type:'application/json'});
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
