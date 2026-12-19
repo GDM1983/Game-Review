@@ -1214,7 +1214,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v102';
+const APP_BUILD = 'v103';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -3032,6 +3032,52 @@ function parseBbbTable(text){
   });
   return {balls, cards:[], unread};
 }
+/* ONE PERSON, MANY SPELLINGS: "J Davies", "JD Davies", "Joel Davies", "Davies, J" are the same player. Two entries are the same person when the surnames agree and
+   the first names don't clash (an initial matches any name starting with it; full first names must agree). Used everywhere a name is looked up, so a second import can't add a copy. */
+function nameParts(n){
+  let t = String(n||'').replace(/\s+/g,' ').trim(); if(!t) return null;
+  if(/,/.test(t)){ const [a,b] = t.split(','); t = `${(b||'').trim()} ${a.trim()}`.trim(); }
+  const w = t.split(' '); if(w.length<2) return null;
+  const first = w[0].replace(/\./g,''), isInit = /^[A-Z]{1,3}$/.test(first);
+  return {first, init:isInit, sur:w.slice(1).join(' ').toLowerCase().replace(/[^a-z ]/g,'')};
+}
+function samePerson(a, b){
+  if(!a || !b) return false; if(pkey(a)===pkey(b)) return true;
+  const A = nameParts(a), B = nameParts(b); if(!A || !B || A.sur!==B.sur) return false;
+  const x = A.first.toLowerCase(), y = B.first.toLowerCase(); if(x[0]!==y[0]) return false;
+  if(A.init || B.init) return x.startsWith(y) || y.startsWith(x) || (A.init && !B.init) || (B.init && !A.init);
+  return x.startsWith(y) || y.startsWith(x);
+}
+/* the entry in a list for this name: the exact spelling, else the one other spelling of the same person (never a guess between two) */
+function findPlayerByName(list, name){
+  const k = pkey(name), exact = list.find(q=>pkey(q.name)===k); if(exact) return exact;
+  const hits = list.filter(q=>samePerson(q.name, name)); return hits.length===1 ? hits[0] : null;
+}
+const nameRank = n=>{ const p = nameParts(n); return p ? (p.init ? p.first.length : 10 + p.first.length) : 0; };   // fuller name = higher
+/* the same person entered twice in one match: pairs within the batters and within the bowlers (same side only) */
+function dupPlayers(g){
+  const out = [];
+  ['batters','bowlers'].forEach(list=>{ const L = g[list];
+    for(let i=0;i<L.length;i++) for(let j=i+1;j<L.length;j++){
+      if(!L[i].name || !L[j].name) continue;
+      if(samePerson(L[i].name, L[j].name) && isOppName(g, L[i].name)===isOppName(g, L[j].name)) out.push({list, a:L[i], b:L[j]}); } });
+  return out;
+}
+const PLAYER_FILLED = (p, list)=>Object.keys(p).filter(k=>/^i[12]/.test(k) && p[k]!=='' && p[k]!==false).length;
+function mergePlayers(list, idA, idB){
+  const g = G(), L = g[list], A = L.find(p=>p.id===idA), B = L.find(p=>p.id===idB); if(!A || !B) return;
+  // keep the entry with more figures; take the fuller name; fill any gap from the other
+  const keep = PLAYER_FILLED(A,list) >= PLAYER_FILLED(B,list) ? A : B, drop = keep===A ? B : A;
+  const name = nameRank(drop.name) > nameRank(keep.name) ? drop.name : keep.name, old = [keep.name, drop.name];
+  Object.keys(drop).forEach(k=>{ if(/^i[12]/.test(k) && (keep[k]==='' || keep[k]===undefined) && drop[k]!=='' && drop[k]!==undefined) keep[k] = drop[k]; });
+  if(!(keep.review||'').trim() || keep.review===BAT_TEMPLATE) keep.review = drop.review || keep.review;
+  keep.files = [...(keep.files||[]), ...(drop.files||[])];
+  keep.name = name; g[list] = L.filter(p=>p!==drop);
+  const swap = t=>(t||'').split(' & ').map(x=>old.some(o=>pkey(o)===pkey(x)) ? name : x).join(' & ');
+  g.partnerships.forEach(p=>{ p.batters = swap(p.batters); });
+  [...g.batMilestones, ...g.bowlMilestones].forEach(m=>{ if(old.some(o=>pkey(o)===pkey(m.player))) m.player = name; });
+  touchGame(g); render(); toast(`Merged into ${name}`);
+}
 /* The Cricket Analyst's "Ball by Ball Listing Report" (one row per delivery, in playing order):
    "D S Ball Runs Score Striker Intention Movement Bowler O/R Speed Swing Dev |Swing| |Dev| Length Description"
    e.g. "1 2 0.1 1W 0/1 Weibgen, H Attacks Front foot Dwarshuis, B O 132.5 4.12 1.38 4.12 1.38 5.88 False shot ..."
@@ -3582,7 +3628,8 @@ function bbbApply(){
   bbb.rows.forEach(x=>{
     const name = (x.name||'').trim(); if(!name) return;
     bbbUpgradeNames(g, name);
-    let pl = g[list].find(q=>pkey(q.name)===pkey(name));
+    let pl = findPlayerByName(g[list], name);
+    if(pl && nameRank(name) > nameRank(pl.name)) pl.name = name;   // keep the fullest spelling
     if(!pl){ pl = bat ? newBatter() : newBowler(); pl.name = name; if(bat) pl.review = batTemplate(g); g[list].push(pl); }
     const p = x.p, set = (k,v)=>{ pl['i'+n+k] = String(v); };
     const own = g.anOwn = g.anOwn || {}, osrc = g.anSrc = g.anSrc || {};
@@ -4273,7 +4320,7 @@ function anRecs(g, kind, name){
 /* DATA CHECK: does the match add up on its own? Compares the sources with each other and the figures with the team totals.
    Nothing here needs the analyst's report. Shown under Match info; never changes any data. */
 function gameChecks(g){
-  const out = [], add = (k, t)=>out.push({k, t});
+  const out = [], add = (k, t, fix)=>out.push({k, t, fix});
   const ltd = isLtd(g), ks = ltd ? ['q1','o1'] : ['q1','o1','q2','o2'];
   const pr = v=>{ const m = String(v||'').match(/^(\d+)\/(\d+)/); return m ? {w:+m[1], r:+m[2]} : null; };
   const ord = n=>n===1 ? '1st' : n===2 ? '2nd' : n+'th';
@@ -4303,14 +4350,15 @@ function gameChecks(g){
     if(am && (+am[1] !== sc.r || +am[2] !== sc.w)) add('warn', `${L}: the analyst data says ${am[1]}/${am[2]} (runs/wickets) but the match has ${sc.r} runs for ${sc.w}.`);
   });
   ((g.analyst||{}).innings||[]).forEach(i=>{ const k = (i.qld ? 'q' : 'o') + i.n; if(ks.includes(k) && !pr(innScore(g,k))) add('warn', `${i.qld ? 'Our batting' : 'Their batting'}${ltd ? '' : ' ('+ord(i.n)+' innings)'}: the analyst has this innings${i.partial ? ' but only part of it was coded' : ''}, and the match has no score for it.`); });
-  if(!played) return [{k:'warn', t:'No innings scores are recorded yet, so there is nothing to check.'}];
+  dupPlayers(g).forEach(d=>add('bad', `"${d.a.name}" and "${d.b.name}" look like the same ${d.list==='batters'?'batter':'bowler'}, so their figures are counted twice.`, `<button class="ghost-btn" style="padding:2px 8px;margin-left:6px" onclick="mergePlayers('${d.list}','${d.a.id}','${d.b.id}')">Merge</button>`));
+  if(!played && !out.length) return [{k:'warn', t:'No innings scores are recorded yet, so there is nothing to check.'}];
   if(!out.length) add('ok', 'Every innings has a score and overs, the batters and bowlers add up to the team totals, and the wickets agree.');
   return out;
 }
 function gameChecksHtml(g){
   const c = gameChecks(g), bad = c.filter(x=>x.k==='bad').length, warn = c.filter(x=>x.k==='warn').length;
   const head = bad ? `Data check: ${plural(bad,'problem')} to look at.` : warn ? 'Data check: worth a look.' : 'Data check: all good.';
-  return `<div class="an-status ${bad||warn ? 'none' : 'ok'}"><b>${head}</b>${c.map(x=>`<div class="${x.k==='ok' ? '' : 'bad'}" style="${x.k==='warn' ? 'font-weight:500' : ''}">${x.k==='ok' ? '' : '• '}${esc(x.t)}</div>`).join('')}</div>`;
+  return `<div class="an-status ${bad||warn ? 'none' : 'ok'}"><b>${head}</b>${c.map(x=>`<div class="${x.k==='ok' ? '' : 'bad'}" style="${x.k==='warn' ? 'font-weight:500' : ''}">${x.k==='ok' ? '' : '• '}${esc(x.t)}${x.fix||''}</div>`).join('')}</div>`;
 }
 function anStatusHtml(g){
   const an = g.analyst, log = g.anLog || null;
