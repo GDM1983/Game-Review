@@ -1252,7 +1252,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v117';
+const APP_BUILD = 'v118';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -4467,6 +4467,7 @@ function anCompact(A){
       return {...b, team:undefined, solo, vs:b.vs.map(v=>[v.batter, v.b, v.r, v.w, v.sr]), lengths:b.lengths.map(l=>[l.len, l.pct, l.balls, l.econ, l.w, l.bdry]), pitch:encPts(b.pitch), wheels:b.wheels.map(w=>({hand:w.hand, shots:encPts(w.shots.filter(x=>x[2]!==0))}))}; }),
     oppBowl:A.bowl.filter(b=>b.team!==qld).map(b=>({name:b.name, type:b.type})),
     oppBat:[...new Set(A.bat.filter(b=>b.team!==qld).map(b=>b.name))],
+    ovs:Object.fromEntries(A.innings.filter(i=>(A.ovs||{})[i.inn]).map(i=>[(i.team===qld?'q':'o')+tInn(i.team, i.inn), A.ovs[i.inn].map(x=>x.join(',')).join(';')])),
     manh:Object.fromEntries(A.innings.filter(i=>i.team!==qld && (A.manh||{})[i.inn]).map(i=>[tInn(i.team, i.inn), A.manh[i.inn].map(x=>x.join(',')).join(';')])),
     oppBnd:Object.fromEntries(A.innings.filter(i=>i.team!==qld).map(i=>{ const bs = A.bat.filter(b=>b.team===i.team && b.inn===i.inn); return [tInn(i.team, i.inn), bs.length ? [bs.reduce((m,b)=>m+b.f,0), bs.reduce((m,b)=>m+b.s,0)] : null]; }).filter(x=>x[1])),
     types:Object.fromEntries(Object.entries(A.types)), recs,
@@ -4677,6 +4678,7 @@ async function importAnalyst(file, ready){
     try{ anFillFielding(g); }catch(e){ console.warn(e); problems.push('fielding: '+(e.message||e)); }
     try{ autoMergeDups(g); }catch(e){ console.warn(e); }
     try{ anDeclare(g); }catch(e){ console.warn(e); }
+    try{ anFillBlocks(g); }catch(e){ console.warn(e); }
     g.anLog = {at:new Date().toISOString(), bat:A.bat.length, bowl:A.bowl.length, problems};
     touchGame(g); touchSeason(S()); render();
     toast(`Analyst report ${again ? 'updated' : 'added'}: read ${A.bat.length} batters (${A.bat.filter(x=>x.wheel&&x.wheel.length).length} with wagon wheels) and ${A.bowl.length} bowlers (${A.bowl.filter(x=>x.pitch&&x.pitch.length).length} with pitch maps). ${done.join(', ')}`);
@@ -4842,7 +4844,12 @@ function readAnalystExtract(files){
     A.innings.push({inn, score:`${r}/${w}`, team:tmOf(inn), overs:axOvers(b), partial});
     // over by over, for the opposition's pace of scoring
     const ov = {}; ds.forEach(d=>{ const o = +d.over; (ov[o] = ov[o] || [o, 0, 0]); ov[o][1] += tot(d); if(OUT(d)) ov[o][2]++; });
-    A.manh[inn] = Object.values(ov).sort((a,b)=>a[0]-b[0]); });
+    A.manh[inn] = Object.values(ov).sort((a,b)=>a[0]-b[0]);
+    // the same overs with balls, wickets (lost / credited to bowlers), dots as the batter and as the bowler count them, and 4s and 6s, for the overs breakdown
+    const po = {}; ds.forEach(d=>{ const o = +d.over, x = po[o] = po[o] || [o,0,0,0,0,0,0,0,0], l = legal(d), bs = f(d.bat_score);
+      if(l) x[1]++; x[2] += tot(d); if(OUT(d)) x[3]++; if(CRED(d)) x[4]++;
+      if(l && !bs) x[5]++; if(l && !bs && !f(d.bye_runs) && !f(d.legbye_runs)) x[6]++; if(bs===4) x[7]++; if(bs===6) x[8]++; });
+    (A.ovs = A.ovs || {})[inn] = Object.values(po).sort((a,b)=>a[0]-b[0]); });
   A.teams = [...new Set([...A.teams, ...A.innings.map(i=>i.team)].filter(Boolean))];
   const qld = A.teams.find(t=>QLD_TEAM_RE.test(t)) || A.teams[0] || '';
   A.title = A.teams.join(' v '); A.date = (M.match_date||'').slice(0,10); A.venue = V[M.venue_id] || '';
@@ -4966,6 +4973,21 @@ async function importExtract(list){
   }catch(e){ console.warn(e); toast('Could not read the analyst export: '+((e && e.message)||e)); }
 }
 
+/* One-day and T20: fill the overs breakdown from the analyst's deliveries, where it is still blank (or was filled by the analyst before) */
+function anFillBlocks(g){
+  const ov = g.analyst && g.analyst.ovs; if(!ov || !isLtd(g)) return;
+  [['q1','bat'],['o1','bowl']].forEach(([k,side])=>{
+    if(!ov[k]) return;
+    const rows = ov[k].split(';').map(x=>x.split(',').map(Number)).filter(r=>r.length===9);
+    segs(g, side).forEach(sg=>{
+      if(sg.data && blockHas(sg.data) && !sg.data.an) return;
+      const [a,b] = sg.key==='pp' ? [1, FORMATS.t20.pp] : fmtOf(g)==='od' ? [+sg.key*10+1, +sg.key*10+10] : sg.key.split('-').map(Number);
+      const r = rows.filter(x=>x[0]>=a && x[0]<=b); if(!r.length) return;
+      const t = r.reduce((m,x)=>({balls:m.balls+x[1], r:m.r+x[2], w:m.w+(side==='bat'?x[3]:x[4]), d:m.d+(side==='bat'?x[5]:x[6]), f:m.f+x[7], s:m.s+x[8]}), {balls:0,r:0,w:0,d:0,f:0,s:0});
+      Object.assign(sg.data, {overs:ballsToOvers(t.balls), runs:String(t.r), wkts:String(t.w), dots:String(t.d), fours:String(t.f), sixes:String(t.s), an:true});
+    });
+  });
+}
 function anFillHidden(g){
   const an = g.analyst; if(!an || !g.bbb) return 0; let fixed = 0;
   Object.entries(g.bbb).forEach(([key, rec])=>{
