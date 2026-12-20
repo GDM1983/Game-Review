@@ -647,7 +647,7 @@ function isLtd(g){ return fmtOf(g)!=='multi'; }
 function defaultFormat(p){ return progFormats(p)[0] && PROG_FORMATS[p] ? PROG_FORMATS[p][0] : isYouth(p) ? 'od' : 'multi'; }
 /* Bowling KPIs, each tagged with the formats it applies to. */
 const KPI_DEFAULTS = [
-  {id:'maidens', label:'Maidens', kind:'overs', formats:['multi','od','t20']},
+  {id:'maidens', label:'Maidens', kind:'overs', formats:['multi','od']},
   {id:'overs2', label:'Overs 2 & under', kind:'overs', formats:['multi']},
   {id:'boundaries', label:'Boundaries', kind:'boundaries', formats:['multi']},
   {id:'nb1', label:'New-ball wickets (overs 1–20)', formats:['multi']},
@@ -791,8 +791,9 @@ function normSeason(s){
   // KPIs added in later versions: tag the formats they apply to, and add any new defaults this season hasn't removed
   s.removedKpis = s.removedKpis || (s.removedBoundaries ? ['boundaries'] : []);
   s.bowlMetrics.forEach(m=>{ const d = KPI_DEFAULTS.find(x=>x.id===m.id); if(!m.formats) m.formats = d ? d.formats.slice() : FORMAT_KEYS.slice(); if(d && !m.kind && d.kind) m.kind = d.kind; });
-  // v115: undo the short-lived v114 change, so maidens show in every format again
-  if(s.chokeMig){ delete s.chokeMig; s.bowlMetrics.forEach(m=>{ if(m.id==='maidens') m.formats = ['multi','od','t20']; }); }
+  // v115/v116: maidens apply to multi-day and one-day, not T20
+  if(s.chokeMig) delete s.chokeMig;
+  if(!s.t20MaidenMig){ s.t20MaidenMig = true; s.bowlMetrics.forEach(m=>{ if(m.id==='maidens' && m.formats) m.formats = m.formats.filter(f=>f!=='t20'); }); }   // v116: maidens are not used in T20
   KPI_DEFAULTS.forEach(d=>{ if(!s.bowlMetrics.some(m=>m.id===d.id) && !s.removedKpis.includes(d.id)) s.bowlMetrics.push({...d, formats:d.formats.slice()}); });
   // phase KPIs moved to the analyst's overs; rename them unless the label was changed by hand
   const OLD = {nb1:'New-ball wickets (overs 1–15)', midph:'Middle-phase wickets (overs 16–80)', nb2:'Second new-ball wickets (80+)'};
@@ -1251,7 +1252,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v115';
+const APP_BUILD = 'v116';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
