@@ -647,7 +647,7 @@ function isLtd(g){ return fmtOf(g)!=='multi'; }
 function defaultFormat(p){ return progFormats(p)[0] && PROG_FORMATS[p] ? PROG_FORMATS[p][0] : isYouth(p) ? 'od' : 'multi'; }
 /* Bowling KPIs, each tagged with the formats it applies to. */
 const KPI_DEFAULTS = [
-  {id:'maidens', label:'Maidens', kind:'overs', formats:['multi']},
+  {id:'maidens', label:'Maidens', kind:'overs', formats:['multi','od','t20']},
   {id:'overs2', label:'Overs 2 & under', kind:'overs', formats:['multi']},
   {id:'boundaries', label:'Boundaries', kind:'boundaries', formats:['multi']},
   {id:'nb1', label:'New-ball wickets (overs 1–20)', formats:['multi']},
@@ -791,8 +791,6 @@ function normSeason(s){
   // KPIs added in later versions: tag the formats they apply to, and add any new defaults this season hasn't removed
   s.removedKpis = s.removedKpis || (s.removedBoundaries ? ['boundaries'] : []);
   s.bowlMetrics.forEach(m=>{ const d = KPI_DEFAULTS.find(x=>x.id===m.id); if(!m.formats) m.formats = d ? d.formats.slice() : FORMAT_KEYS.slice(); if(d && !m.kind && d.kind) m.kind = d.kind; });
-  // v114: white-ball bowling uses choke overs instead of maidens (one-time change)
-  if(!s.chokeMig){ s.chokeMig = true; s.bowlMetrics.forEach(m=>{ if(m.id==='maidens' && m.formats) m.formats = m.formats.filter(f=>f==='multi'); }); }
   KPI_DEFAULTS.forEach(d=>{ if(!s.bowlMetrics.some(m=>m.id===d.id) && !s.removedKpis.includes(d.id)) s.bowlMetrics.push({...d, formats:d.formats.slice()}); });
   // phase KPIs moved to the analyst's overs; rename them unless the label was changed by hand
   const OLD = {nb1:'New-ball wickets (overs 1–15)', midph:'Middle-phase wickets (overs 16–80)', nb2:'Second new-ball wickets (80+)'};
@@ -1251,7 +1249,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v114';
+const APP_BUILD = 'v113';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2831,22 +2829,12 @@ function phaseKpiCols(g, kind){
   return cols;
 }
 /* Overs that cost 2 runs or less (bowling): typed in per phase, or counted from a ball-by-ball paste when there is one */
-function chokeOvers(g){   // [over number, legal balls, runs] for each over our bowlers bowled, from the ball by ball
+function lowOversAuto(g){
   const k = Object.keys(g.bbb||{}).find(x=>x.startsWith('bowl')); if(!k) return null;
   const ov = new Map();
   bbbBalls(g.bbb[k]).forEach(x=>{ const o = ov.get(x.over) || {balls:0, r:0}; if(!x.nb && !x.wd) o.balls++; o.r += x.bat + x.nb + x.wd; ov.set(x.over, o); });
-  return [...ov.entries()].map(([n,o])=>[n, o.balls, o.r]);
-}
-function lowOversAuto(g){   // one-day: a choke over is a full over of 3 runs or less
-  const ov = chokeOvers(g); if(!ov) return null;
-  const out = [0,0,0]; ov.forEach(([n,b,r])=>{ if(b===6 && r<=3) out[n<=10 ? 0 : n<=40 ? 1 : 2]++; });
+  const out = [0,0,0]; ov.forEach((o, n)=>{ if(o.balls===6 && o.r<=2) out[n<=10 ? 0 : n<=40 ? 1 : 2]++; });
   return out;
-}
-/* T20: a choke over is a full over of 4 runs or less, counted for each phase column (Powerplay, Middle, Death, Power Surge, Overall) */
-function t20ChokeVals(g, cols){
-  const ov = chokeOvers(g); if(!ov) return null; const S = parseInt(g.t20.bowl.surge);
-  const ch = ov.filter(([n,b,r])=>b===6 && r<=4).map(x=>x[0]), cnt = f=>ch.filter(f).length;
-  return cols.map(c=> /^Powerplay/.test(c.l) ? cnt(n=>n<=4) : /^Middle/.test(c.l) ? cnt(n=>n>=5 && n<=15) : /^Death/.test(c.l) ? cnt(n=>n>=16) : /^Power Surge/.test(c.l) ? cnt(n=>S && (n===S || n===S+1)) : ch.length);
 }
 function lowOversVals(g){ const auto = lowOversAuto(g), man = g.lowOvers || ['','','']; return [0,1,2].map(i=> has(man[i]) ? num(man[i]) : (auto ? auto[i] : null)); }
 function lowOversTotalText(g){ const v = lowOversVals(g); return v.some(x=>x!==null) ? String(v.reduce((m,x)=>m+(x||0),0)) : '–'; }
@@ -2862,8 +2850,7 @@ function phaseKpiTable(g, kind){
   const rows = [[kind==='bat'?'Runs scored':'Runs conceded',4],[kind==='bat'?'Wickets lost':'Wickets taken',5],[kind==='bat'?'S/R':'E/R',0],['Dot %',1],['4s/6s %',2],['Balls per boundary',3]].concat(kind==='bat' ? [['Rotation %',6]] : []);
   let low = '';
   if(kind==='bowl' && fmtOf(g)==='od'){ const man = g.lowOvers||['','',''], auto = lowOversAuto(g);
-    low = `<tr><td class="name">Choke overs (3 runs or less)</td>${[0,1,2].map(i=>`<td><input type="number" min="0" inputmode="numeric" aria-label="Choke overs (3 runs or less), ${OD_KPI_PHASES[i][0]}" style="width:64px;text-align:center;padding:5px 4px;" value="${esc(man[i])}" ${auto?`placeholder="${auto[i]}"`:''} oninput="setLowOvers(${i},this.value)"></td>`).join('')}<td style="font-weight:700" data-low-total>${lowOversTotalText(g)}</td></tr>`; }
-  if(kind==='bowl' && fmtOf(g)==='t20'){ const cv = t20ChokeVals(g, cols); if(cv) low = `<tr><td class="name">Choke overs (4 runs or less)</td>${cv.map((v,i)=>`<td${cols[i].l==='Overall'?' style="font-weight:700"':''}>${v}</td>`).join('')}</tr>`; }
+    low = `<tr><td class="name">Overs of 2 runs or less</td>${[0,1,2].map(i=>`<td><input type="number" min="0" inputmode="numeric" aria-label="Overs of 2 runs or less, ${OD_KPI_PHASES[i][0]}" style="width:64px;text-align:center;padding:5px 4px;" value="${esc(man[i])}" ${auto?`placeholder="${auto[i]}"`:''} oninput="setLowOvers(${i},this.value)"></td>`).join('')}<td style="font-weight:700" data-low-total>${lowOversTotalText(g)}</td></tr>`; }
   return `<div class="table-wrap"><table class="stat-table phase-kpi"><thead><tr><th></th>${cols.map(c=>`<th>${c.l}</th>`).join('')}</tr></thead><tbody>${rows.map(([r,i])=>`<tr><td class="name">${r}</td>${cols.map(c=>`<td${c.l==='Overall'?' style="font-weight:700"':''}>${c.v?c.v[i]:'–'}</td>`).join('')}</tr>`).join('')}${low}</tbody></table></div>${cols.note ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">${esc(cols.note)}</div>` : ''}${noBlocks ? `<div class="muted" style="margin-top:8px;font-size:12.5px;">The phase figures fill in from the <b>Overs breakdown</b> above (overs, runs, wickets, dots, 4s and 6s for each group of overs), or from a ball-by-ball paste.</div>` : ''}`;
 }
 function teamKpiInner(kind){
@@ -2878,7 +2865,7 @@ function teamKpiPanel(kind){
 }
 function teamKpiText(g, kind){
   if(fmtOf(g)==='od' || fmtOf(g)==='t20'){ const cols = phaseKpiCols(g, kind).filter(c=>c.v), lab = kind==='bat'?'S/R':'E/R';
-    if(cols.length) return cols.map(c=>`${c.l}: ${c.v[5]}/${c.v[4]}, ${lab} ${c.v[0]}, Dot ${c.v[1]}, 4s/6s ${c.v[2]}, BPB ${c.v[3]}${kind==='bat'&&c.v[6]&&c.v[6]!=='–'?`, Rotation ${c.v[6]}`:''}`).join(' · ') + (kind==='bowl' && fmtOf(g)==='od' && lowOversTotalText(g)!=='–' ? ` · Choke overs: ${lowOversTotalText(g)}` : ''); }
+    if(cols.length) return cols.map(c=>`${c.l}: ${c.v[5]}/${c.v[4]}, ${lab} ${c.v[0]}, Dot ${c.v[1]}, 4s/6s ${c.v[2]}, BPB ${c.v[3]}${kind==='bat'&&c.v[6]&&c.v[6]!=='–'?`, Rotation ${c.v[6]}`:''}`).join(' · ') + (kind==='bowl' && fmtOf(g)==='od' && lowOversTotalText(g)!=='–' ? ` · Overs of 2 or less: ${lowOversTotalText(g)}` : ''); }
   const v = kpiVals(kind, teamSums([g], kind, 0), !isLtd(g)).filter(([,x])=>x!=='–');
   return v.map(([l,x])=>`${l} ${x}`).join(', ');
 }
@@ -6041,8 +6028,7 @@ function rvTeamKpi(g, kind){
   if(fmtOf(g)==='od' || fmtOf(g)==='t20'){
     const cols = phaseColsFilled(g, kind); if(!cols.some(c=>c.v)) return '';
     const rows = [[bat?'Runs scored':'Runs conceded',4],[bat?'Wickets lost':'Wickets taken',5],[bat?'S/R':'E/R',0],['Dot %',1],['4s/6s %',2],['Balls per boundary',3]].concat(bat ? [['Rotation %',6]] : []).map(([l,i])=>({cells:[l, ...cols.map(c=>c.v?c.v[i]:'–')]}));
-    if(!bat && fmtOf(g)==='od'){ const lv = lowOversVals(g); if(lv.some(x=>x!==null)) rows.push({cells:['Choke overs (3 runs or less)', ...lv.map(x=>x===null?'–':x), lowOversTotalText(g)]}); }
-    if(!bat && fmtOf(g)==='t20'){ const cv = t20ChokeVals(g, cols); if(cv) rows.push({cells:['Choke overs (4 runs or less)', ...cv]}); }
+    if(!bat && fmtOf(g)==='od'){ const lv = lowOversVals(g); if(lv.some(x=>x!==null)) rows.push({cells:['Overs of 2 runs or less', ...lv.map(x=>x===null?'–':x), lowOversTotalText(g)]}); }
     return rvCardBox(title, '', rvMiniTable(['', ...cols.map(c=>c.l)], rows) + (cols.note ? `<div class="rv-note" style="padding-top:5px;">${esc(cols.note)}</div>` : ''), 'wide');
   }
   const multi = !isLtd(g), cols = (multi ? [['Match',0],['1st innings',1],['2nd innings',2]] : [['Innings',0]]).map(([l,inn])=>({l, a:teamSums([g], kind, inn), inn})).filter(c=>!c.inn || c.a.srBalls || c.a.dotBalls || c.a.bnds);
