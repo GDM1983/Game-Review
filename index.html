@@ -1252,7 +1252,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v116';
+const APP_BUILD = 'v117';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1275,6 +1275,10 @@ function toast(msg){
 /* ============================= LIMITED OVERS (one-day and T20) ============================= */
 /* Each limited-overs match keeps its one-day blocks (g.blockSets.od) and T20 rows (g.t20) separately, so a game cut
    from 50 overs to T20 keeps both. Results are stored as "od:bat0", "t20:batpp", "t20:bowl15-16" etc. */
+/* Bulls and Heat name the format by its competition (Sheffield Shield, One-Day Cup, BBL); the other tabs keep Multi-day, One-day and T20 */
+const COMP_TAB_NAMES = {'bulls:multi':'Sheffield Shield', 'bulls:od':'One-Day Cup', 'heat:t20':'BBL'};
+function fmtLabel(f){ return COMP_TAB_NAMES[P()+':'+f] || FORMATS[f].label; }
+function fmtShort(f){ return COMP_TAB_NAMES[P()+':'+f] || FORMATS[f].short; }
 function fmtDef(g){ return FORMATS[fmtOf(g)]; }
 /* Overs breakdown rows for one innings. One-day: five fixed 10-over blocks.
    T20: powerplay 1–4, then groups the coach can re-cut, split around the batting side's Power Surge.
@@ -1465,7 +1469,7 @@ function standardsBlocks(g){
 }
 function lo_matchHeroInner(g){
   const o = g.opponent || 'Opponent';
-  const meta = [fmtDef(g).label, g.venue, fmtDate(g.date)].filter(Boolean).join(', ');
+  const meta = [fmtLabel(fmtOf(g)), g.venue, fmtDate(g.date)].filter(Boolean).join(', ');
   const url = safeUrl(g.scorecardUrl);
   const sc = (k)=>`${esc(innScore(g,k)||'–')}${innOvers(g,k)?` <small style="font-size:13px;opacity:.7">(${innOvers(g,k)})</small>`:''}`;
   return `<div class="snap-top">
@@ -1559,7 +1563,7 @@ function ltdSeasonPanel(x){
   const st = sessResultTally(x.games);
   const row = (r)=>`<tr${r.phase?' style="background:rgba(110,27,60,0.05)"':''}><td class="name">${r.lbl}</td><td style="color:var(--green);font-weight:700">${r.phase?'':r.res.won}</td><td style="color:#8A6418;font-weight:700">${r.phase?'':r.res.even}</td><td style="color:var(--red);font-weight:700">${r.phase?'':r.res.lost}</td><td style="${bl}">${srOf(r.bat)}</td><td>${r.bat.w}</td><td>${dotPct(r.bat)}</td><td>${bndPct(r.bat)}</td><td style="${bl}">${erOf(r.bowl)}</td><td>${r.bowl.w}</td><td>${dotPct(r.bowl)}</td><td>${bndPct(r.bowl)}</td></tr>`;
   return `<div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE('gs.overs')}, ${esc(FORMATS[x.f].short)}</div><span class="tally-wrap">${(st.won+st.even+st.lost)?`<span class="tally won">Won ${st.won}</span><span class="tally even">Even ${st.even}</span><span class="tally lost">Lost ${st.lost}</span>`:''}</span></div>
+    <div class="panel-head"><div class="panel-title">${LE('gs.overs')}, ${esc(fmtShort(x.f))}</div><span class="tally-wrap">${(st.won+st.even+st.lost)?`<span class="tally won">Won ${st.won}</span><span class="tally even">Even ${st.even}</span><span class="tally lost">Lost ${st.lost}</span>`:''}</span></div>
     <div class="table-wrap"><table class="stat-table">
       <thead><tr><th></th><th colspan="3" style="text-align:center">Blocks</th><th colspan="4" style="text-align:center;${bl}">QLD batting</th><th colspan="4" style="text-align:center;${bl}">QLD bowling</th></tr>
       <tr><th>${x.f==='t20'?'Phase':'Overs'}</th><th>Won</th><th>Even</th><th>Lost</th><th style="${bl}">S/R</th><th>Wkts lost</th><th>Dot %</th><th>4s/6s %</th><th style="${bl}">E/R</th><th>Wkts taken</th><th>Dot %</th><th>4s/6s %</th></tr></thead>
@@ -1897,7 +1901,7 @@ function openScorecard(){ const u=safeUrl(G().scorecardUrl); if(u) window.open(u
 function setFormat(f){
   const g = G(); if(!FORMATS[f] || fmtOf(g)===f) return;
   g.format = f; view.metric = null; touchGame(g); render();
-  toast(`Format set to ${FORMATS[f].label}`);
+  toast(`Format set to ${fmtLabel(f)}`);
 }
 function addMatch(){
   const fm = progFormats(P());
@@ -1907,7 +1911,7 @@ function addMatch(){
   <div class="modal-back" onclick="if(event.target===this)closeModal()">
     <div class="modal" role="dialog" aria-modal="true" aria-label="Match format" style="max-width:420px;">
       <div class="modal-head"><div class="modal-title">${esc(progShort(P()))} match format</div><button class="icon-btn" onclick="closeModal()" aria-label="Close">×</button></div>
-      <div class="modal-body"><div class="fmt-pick">${[d, ...fm.filter(f=>f!==d)].map(f=>`<button onclick="createMatch('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div></div>
+      <div class="modal-body"><div class="fmt-pick">${[d, ...fm.filter(f=>f!==d)].map(f=>`<button onclick="createMatch('${f}')">${esc(fmtLabel(f))}</button>`).join('')}</div></div>
     </div>
   </div>`;
 }
@@ -2051,8 +2055,8 @@ const LIVE = {
   obPs: sd=>obPsInner(sd),
   catchPct: k=>catchPctFor(k),
   fldTotal: ()=>fieldingRowsInner(),
-  batSeason: id=>{ const b=G().batters.find(x=>x.id===id); if(!b||!pkey(b.name)) return ''; const p=battingSeason(fmtSeason(S(), fmtOf(G()))).find(x=>x.key===pkey(b.name)); return p?`${esc(FORMATS[fmtOf(G())].short)} season to date: <b>${p.runs} runs</b> from ${plural(p.inns,'innings','innings')}, average ${f2(p.avg)}, S/R ${f1(p.sr)}, ${p.fifties} × 50+, ${p.hundreds} × 100+`:''; },
-  bowlSeason: id=>{ const b=G().bowlers.find(x=>x.id===id); if(!b||!pkey(b.name)) return ''; const p=bowlingSeason(fmtSeason(S(), fmtOf(G()))).find(x=>x.key===pkey(b.name)); return p?`${esc(FORMATS[fmtOf(G())].short)} season to date: <b>${plural(p.wkts,'wicket')}</b> from ${p.overs} overs, average ${f2(p.avg)}, E/R ${f2(p.econ)}`:''; },
+  batSeason: id=>{ const b=G().batters.find(x=>x.id===id); if(!b||!pkey(b.name)) return ''; const p=battingSeason(fmtSeason(S(), fmtOf(G()))).find(x=>x.key===pkey(b.name)); return p?`${esc(fmtShort(fmtOf(G())))} season to date: <b>${p.runs} runs</b> from ${plural(p.inns,'innings','innings')}, average ${f2(p.avg)}, S/R ${f1(p.sr)}, ${p.fifties} × 50+, ${p.hundreds} × 100+`:''; },
+  bowlSeason: id=>{ const b=G().bowlers.find(x=>x.id===id); if(!b||!pkey(b.name)) return ''; const p=bowlingSeason(fmtSeason(S(), fmtOf(G()))).find(x=>x.key===pkey(b.name)); return p?`${esc(fmtShort(fmtOf(G())))} season to date: <b>${plural(p.wkts,'wicket')}</b> from ${p.overs} overs, average ${f2(p.avg)}, E/R ${f2(p.econ)}`:''; },
   partSummary: ()=>partSummaryInner(),
   partGroup: inn=>esc(partGroupSummary(inn)),
   msSummary: kind=>msSummaryInner(kind),
@@ -2162,7 +2166,7 @@ function matchCard(g){
   return `<button class="match-card ${g.result?'res-'+g.result.toLowerCase():''}" onclick="openMatch('${g.id}')">
     <div class="mc-top"><div class="mc-round">${LE('gs.round')}<b>${esc(g.round||'–')}</b></div>${resultChip(g.result, false, g.dls)}</div>
     <div class="mc-opp">v ${esc(g.opponent||'Opponent TBC')}</div>
-    ${(fmtOf(g)!==defaultFormat(P()) || new Set(S().games.map(fmtOf)).size>1)?`<span class="fmt-chip">${esc(FORMATS[fmtOf(g)].short)}</span>`:''}
+    ${(fmtOf(g)!==defaultFormat(P()) || new Set(S().games.map(fmtOf)).size>1)?`<span class="fmt-chip">${esc(fmtShort(fmtOf(g)))}</span>`:''}
     ${meta?`<div class="mc-meta">${esc(meta)}</div>`:''}
     ${(sc.q||sc.o)?`<div class="mc-scores"><div><span>QLD</span>${esc(sc.q||'–')}</div><div><span>${esc(oppShort(g))}</span>${esc(sc.o||'–')}</div></div>`:''}
     ${(()=>{ const t=sessResultTally([g]); return (t.won+t.even+t.lost)?`<div class="tally-wrap" style="margin-top:6px"><span class="tally won">Won ${t.won}</span><span class="tally even">Even ${t.even}</span><span class="tally lost">Lost ${t.lost}</span></div>`:''; })()}
@@ -2223,7 +2227,7 @@ function matchInfoInner(g){
       <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div>${dlsToggle(g)}</div>
     </div>
     <label class="field-label">Format</label>
-    <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div>
+    <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(fmtLabel(f))}</button>`).join('')}</div>
     ${isLtd(g)?`<label class="field-label">Toss outcome</label>
     <div class="seg">${[['bat','Batted first'],['bowl','Bowled first']].map(([v,l])=>`<button class="${g.battedFirst===v?'on':''}" onclick="setGR('battedFirst', G().battedFirst==='${v}'?'':'${v}')">${l}</button>`).join('')}</div>`:''}
     <label class="field-label">${LE('gs.scorecard')}</label>
@@ -2255,7 +2259,7 @@ function tabSummaryOld(g){
       <div><label class="field-label">${LE('gs.result')}</label><div class="seg">${RESULTS.map(r=>`<button class="${g.result===r?'on':''}" onclick="setResult('${r}')">${r}</button>`).join('')}</div>${dlsToggle(g)}</div>
     </div>
     <label class="field-label">Format</label>
-    <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(FORMATS[f].label)}</button>`).join('')}</div>
+    <div class="seg">${FORMAT_KEYS.map(f=>`<button class="${fmtOf(g)===f?'on':''}" onclick="setFormat('${f}')">${esc(fmtLabel(f))}</button>`).join('')}</div>
     ${isLtd(g)?`<label class="field-label">Toss outcome</label>
     <div class="seg">${[['bat','Batted first'],['bowl','Bowled first']].map(([v,l])=>`<button class="${g.battedFirst===v?'on':''}" onclick="setGR('battedFirst', G().battedFirst==='${v}'?'':'${v}')">${l}</button>`).join('')}</div>`:''}
     <label class="field-label">${LE('gs.scorecard')}</label>
@@ -3828,7 +3832,7 @@ function docOvers(inns){
 function docTable(head, rows, cls){ return `<table class="d-tab ${cls||''}"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`; }
 function docShell(g, kind, name, strip, body){
   const prog = g._prog || progShort(S().programId), org = g._org || L('app.org') || 'Queensland Cricket';
-  const meta = [`QLD ${prog} v ${g.opponent||'Opponent'}`, g.venue, fmtDate(g.date), FORMATS[fmtOf(g)].label].filter(Boolean).join('  |  ');
+  const meta = [`QLD ${prog} v ${g.opponent||'Opponent'}`, g.venue, fmtDate(g.date), fmtLabel(fmtOf(g))].filter(Boolean).join('  |  ');
   return `<section class="d-page">
     <header class="d-band"><div><div class="d-name">${esc(docName(name))}</div><div class="d-kind">MATCH ${kind==='bat'?'BATTING':'BOWLING'} REVIEW</div></div><div class="d-org">${esc(org.toUpperCase())}</div></header>
     <div class="d-meta">${esc(meta)}</div>
@@ -5438,7 +5442,7 @@ function coachBlock(g, kind, name){
 }
 function rvShell(g, kind, name, sub, big, bigSub, body, foot){
   const prog = g._prog || progShort(S().programId), org = g._org || L('app.org') || 'Queensland Cricket';
-  const meta = kind==='team' ? [g.round ? `Round ${g.round}` : '', FORMATS[fmtOf(g)].label, g.venue, fmtDate(g.date), sub].filter(Boolean).join(' · ')
+  const meta = kind==='team' ? [g.round ? `Round ${g.round}` : '', fmtLabel(fmtOf(g)), g.venue, fmtDate(g.date), sub].filter(Boolean).join(' · ')
     : [`QLD ${prog} v ${g.opponent||'Opponent'}`, g.round ? `Round ${g.round}` : '', g.venue, fmtDate(g.date), sub].filter(Boolean).join(' · ');
   return `<section class="d-page rv">
     <header class="rv-head"><div class="rv-hl"><div class="rv-kind">${kind==='team' ? 'Match report' : `Match ${kind==='bat'?'batting':'bowling'} review`}</div><h1>${esc(name)}</h1><div class="rv-meta">${esc(meta)}</div></div>
@@ -6111,7 +6115,7 @@ function setSeasonFmt(f){ view.fmt = f; view.player = null; render(); }
 function fmtFilterBar(s){
   const fs = seasonFormats(s); if(fs.length<2) return '';
   const cur = fs.includes(view.fmt) ? view.fmt : 'all';
-  return `<div class="seg" role="radiogroup" aria-label="Format" style="margin:0 0 16px;">${['all',...fs].map(f=>`<button class="${cur===f?'on':''}" role="radio" aria-checked="${cur===f}" onclick="setSeasonFmt('${f}')">${f==='all'?'All formats':esc(FORMATS[f].short)}</button>`).join('')}</div>`;
+  return `<div class="seg" role="radiogroup" aria-label="Format" style="margin:0 0 16px;">${['all',...fs].map(f=>`<button class="${cur===f?'on':''}" role="radio" aria-checked="${cur===f}" onclick="setSeasonFmt('${f}')">${f==='all'?'All formats':esc(fmtShort(f))}</button>`).join('')}</div>`;
 }
 
 function renderSeasonReview(){
@@ -6128,7 +6132,7 @@ function renderSeasonReview(){
     ${heroBar()}
     <div class="hero-main">
       <div class="snap-name">${LE('nav.season')}</div>
-      <div class="snap-role">${esc(progName())}, Season ${esc(s.name)}${(SV()!==S())?`, ${esc(FORMATS[view.fmt].short)}`:''}</div>
+      <div class="snap-role">${esc(progName())}, Season ${esc(s.name)}${(SV()!==S())?`, ${esc(fmtShort(view.fmt))}`:''}</div>
       <div class="snap-grid">
         <div class="snap-card"><div class="snap-label">${LE('stat.played')}</div><div class="snap-value">${r.played}</div></div>
         <div class="snap-card"><div class="snap-label">Won, lost, drawn</div><div class="snap-value">${r.Win}–${r.Loss}–${r.Draw+r.Tie}</div></div>
@@ -6159,7 +6163,7 @@ function md_seasonSessionPanel(s){
   const rows = seasonSessionRows(s); if(!rows) return '';
   const mixed = s.games.some(isLtd);
   return `<div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE('gs.sessions')}${mixed?', Multi-day':''}</div><span class="tally-wrap">${(()=>{ const t=sessResultTally(s.games.filter(g=>!isLtd(g))); return (t.won+t.even+t.lost)?`<span class="tally won">Won ${t.won}</span><span class="tally even">Even ${t.even}</span><span class="tally lost">Lost ${t.lost}</span>`:''; })()}</span></div>
+    <div class="panel-head"><div class="panel-title">${LE('gs.sessions')}${mixed?', '+fmtShort('multi'):''}</div><span class="tally-wrap">${(()=>{ const t=sessResultTally(s.games.filter(g=>!isLtd(g))); return (t.won+t.even+t.lost)?`<span class="tally won">Won ${t.won}</span><span class="tally even">Even ${t.even}</span><span class="tally lost">Lost ${t.lost}</span>`:''; })()}</span></div>
     <div class="table-wrap"><table class="stat-table">
       <thead><tr><th></th><th>Won</th><th>Even</th><th>Lost</th><th>Overs batted</th><th>Runs scored</th><th>Wkts lost</th><th>S/R</th><th>Overs bowled</th><th>Runs conceded</th><th>Wkts taken</th><th>E/R</th></tr></thead>
       <tbody>${rows.map(r=>`<tr><td class="name">Session ${r.n}</td><td style="color:var(--green);font-weight:700">${r.res.won}</td><td style="color:#8A6418;font-weight:700">${r.res.even}</td><td style="color:var(--red);font-weight:700">${r.res.lost}</td><td>${r.q.b?ballsToOvers(r.q.b):'–'}</td><td>${r.q.r}</td><td>${r.q.w}</td><td>${srOf(r.q)}</td><td>${r.o.b?ballsToOvers(r.o.b):'–'}</td><td>${r.o.r}</td><td>${r.o.w}</td><td>${erOf(r.o)}</td></tr>`).join('')}</tbody>
@@ -6265,7 +6269,7 @@ function playerDetail(disc, key){
     <div class="panel-head"><div class="panel-title">${LE('sr.matchReviews')}</div></div>
     ${p.entries.map(e=>`<div class="review-item">
       <div class="ri-head"><div class="ri-title">${esc(gameTitle(e.game))}</div>
-        <div style="display:flex;gap:14px;align-items:baseline;"><span class="ri-fig">${esc(isLtd(e.game)?`${FORMATS[fmtOf(e.game)].short}: ${disc==='bat'?batFig(e.item):bowlFig(e.item)}`:(disc==='bat'?batFig(e.item):bowlFig(e.item)))}</span>
+        <div style="display:flex;gap:14px;align-items:baseline;"><span class="ri-fig">${esc(isLtd(e.game)?`${fmtShort(fmtOf(e.game))}: ${disc==='bat'?batFig(e.item):bowlFig(e.item)}`:(disc==='bat'?batFig(e.item):bowlFig(e.item)))}</span>
         <button class="link-btn" onclick="openMatchPlayer('${e.game.id}','${e.item.id}','${disc}')">Edit</button></div></div>
       ${(e.item.files||[]).length?`<div class="att-inline">${filesHtml(e.item.files)}</div>`:''}
       <div class="ri-text ${cleanReview(e.item.review)?'':'empty'}">${esc(cleanReview(e.item.review)||'No review written.')}</div>
@@ -6374,7 +6378,7 @@ function matchReportBlocks(g, s, mode){
   const b = [];
   const o = g.opponent || 'Opponent';
   const url = safeUrl(g.scorecardUrl);
-  b.push({t:'title', text:`${L('gs.round')} ${g.round||'–'} v ${g.opponent||'Opponent TBC'}`, sub:`${progName()}, ${FORMATS[fmtOf(g)].label}, Season ${s.name}. Full review`});
+  b.push({t:'title', text:`${L('gs.round')} ${g.round||'–'} v ${g.opponent||'Opponent TBC'}`, sub:`${progName()}, ${fmtLabel(fmtOf(g))}, Season ${s.name}. Full review`});
   const kv = [[L('gs.result'),resShow(g)||'Not recorded'],[L('gs.venue'),g.venue||'–'],[L('gs.date'),fmtDate(g.date)||'–'],
     ...(isLtd(g) ? [['QLD',[scoresLine(g).q, innOvers(g,'q1')?`(${innOvers(g,'q1')} ov)`:''].filter(Boolean).join(' ')||'–'],[o,[scoresLine(g).o, innOvers(g,'o1')?`(${innOvers(g,'o1')} ov)`:''].filter(Boolean).join(' ')||'–'],
       ['Toss outcome', g.battedFirst==='bat'?'Batted first':g.battedFirst==='bowl'?'Bowled first':'–']]
@@ -6421,7 +6425,7 @@ function matchReportBlocks(g, s, mode){
 function briefBlocks(g, s){
   const b = [], url = safeUrl(g.scorecardUrl), sc = scoresLine(g), o = g.opponent||'Opponent';
   b.push({t:'title', text:`${L('gs.round')} ${g.round||'–'} v ${g.opponent||'Opponent TBC'}${g.result?`: ${resShow(g).toUpperCase()}`:''}`,
-    sub:[isLtd(g)?FORMATS[fmtOf(g)].label:'', g.venue, fmtDate(g.date)].filter(Boolean).join(', ') || `${progName()}, Season ${s.name}`});
+    sub:[isLtd(g)?fmtLabel(fmtOf(g)):'', g.venue, fmtDate(g.date)].filter(Boolean).join(', ') || `${progName()}, Season ${s.name}`});
   if(url) b.push({t:'button', text:'View full scorecard', href:url});
   const ft = fieldingTotals([g]);
   b.push({t:'kv', rows:[['QLD', sc.q||'–'], [o, sc.o||'–'], ...(fieldingHasData(ft)?[[L('tab.fielding'), fieldingText(ft)]]:[])]});
@@ -6460,14 +6464,14 @@ function seasonReportBlocks(s){
   const b = [], r = seasonRecordCounts(s), games = sortedGames(s);
   const bat = battingSeason(s), bowl = bowlingSeason(s), wtp = wtpAverages(s);
   const fs = seasonFormats(s), mixed = fs.length>1, lo = s.games.some(isLtd);
-  b.push({t:'title', text:`${progName()} ${L('sr.reportTitle')}`, sub:`Season ${s.name}${(fs.length===1 && s!==S() && S().games.some(g=>fmtOf(g)!==fs[0]))?`, ${FORMATS[fs[0]].short} matches`:''}`});
+  b.push({t:'title', text:`${progName()} ${L('sr.reportTitle')}`, sub:`Season ${s.name}${(fs.length===1 && s!==S() && S().games.some(g=>fmtOf(g)!==fs[0]))?`, ${fmtShort(fs[0])} matches`:''}`});
   b.push({t:'kv', rows:[[L('stat.played'),r.played],[L('stat.wins'),r.Win],[L('stat.losses'),r.Loss],[L('stat.draws'),r.Draw+r.Tie]]});
   b.push({t:'h', text:L('sr.seasonSummary')}, {t:'p', text:s.seasonSummary});
   b.push({t:'h', text:L('sr.games')});
   if(!games.length) b.push({t:'p', text:''});
   games.forEach(g=>{
     const sc = scoresLine(g);
-    b.push({t:'h3', text:gameTitle(g), meta:[mixed||fmtOf(g)!==defaultFormat(s.programId)?FORMATS[fmtOf(g)].short:'', g.result, g.venue, fmtDate(g.date)].filter(Boolean).join(', ')});
+    b.push({t:'h3', text:gameTitle(g), meta:[mixed||fmtOf(g)!==defaultFormat(s.programId)?fmtShort(fmtOf(g)):'', g.result, g.venue, fmtDate(g.date)].filter(Boolean).join(', ')});
     if(sc.q||sc.o) b.push({t:'small', text:`QLD ${sc.q||'–'}   ${oppShort(g)} ${sc.o||'–'}`});
     if(!isLtd(g) && sessHasData(g)) b.push({t:'small', text:`${L('gs.sessions')}: `+DAYS.filter(d=>sessTotals(g,dd=>dd===d).q.n+sessTotals(g,dd=>dd===d).o.n).map(d=>{ const t=sessTotals(g,dd=>dd<=d); return `Day ${d} close QLD ${innText(t,'q',false)}, ${oppShort(g)} ${innText(t,'o',false)}`; }).join('; ')});
     if(safeUrl(g.scorecardUrl)) b.push({t:'linkline', text:'Scorecard', href:safeUrl(g.scorecardUrl)});
@@ -6475,13 +6479,13 @@ function seasonReportBlocks(s){
   });
   const sr = seasonSessionRows(s);
   if(sr){
-    b.push({t:'h', text:L('gs.sessions')+(mixed?', Multi-day':'')}, {t:'table', head:['Session','Won','Even','Lost','Overs batted','Runs','Wkts lost','S/R','Overs bowled','Runs conceded','Wkts taken','E/R'], rows:sr.map(r=>[`Session ${r.n}`, r.res.won, r.res.even, r.res.lost, r.q.b?ballsToOvers(r.q.b):'–', r.q.r, r.q.w, srOf(r.q), r.o.b?ballsToOvers(r.o.b):'–', r.o.r, r.o.w, erOf(r.o)])});
+    b.push({t:'h', text:L('gs.sessions')+(mixed?', '+fmtShort('multi'):'')}, {t:'table', head:['Session','Won','Even','Lost','Overs batted','Runs','Wkts lost','S/R','Overs bowled','Runs conceded','Wkts taken','E/R'], rows:sr.map(r=>[`Session ${r.n}`, r.res.won, r.res.even, r.res.lost, r.q.b?ballsToOvers(r.q.b):'–', r.q.r, r.q.w, srOf(r.q), r.o.b?ballsToOvers(r.o.b):'–', r.o.r, r.o.w, erOf(r.o)])});
     const st = sessResultTally(s.games.filter(g=>!isLtd(g))); if(st.won+st.even+st.lost) b.push({t:'small', text:`Sessions across the season: ${tallyText(st)}`});
   }
   ['od','t20'].forEach(f=>{
     const x = ltdSeasonRows(s.games, f); if(!x) return;
     const row = r=>[r.lbl, r.phase?'':r.res.won, r.phase?'':r.res.even, r.phase?'':r.res.lost, srOf(r.bat), r.bat.w, dotPct(r.bat), bndPct(r.bat), erOf(r.bowl), r.bowl.w, dotPct(r.bowl), bndPct(r.bowl)];
-    b.push({t:'h', text:`${L('gs.overs')}, ${FORMATS[f].short}`}, {t:'table', head:['Overs','Won','Even','Lost','Bat S/R','Wkts lost','Bat dot %','Bat 4s/6s %','Bowl E/R','Wkts taken','Bowl dot %','Bowl 4s/6s %'], rows:[...x.blocks.map(row), ...x.phases.map(row)]});
+    b.push({t:'h', text:`${L('gs.overs')}, ${fmtShort(f)}`}, {t:'table', head:['Overs','Won','Even','Lost','Bat S/R','Wkts lost','Bat dot %','Bat 4s/6s %','Bowl E/R','Wkts taken','Bowl dot %','Bowl 4s/6s %'], rows:[...x.blocks.map(row), ...x.phases.map(row)]});
     const st = sessResultTally(x.games); if(st.won+st.even+st.lost) b.push({t:'small', text:`Blocks across the season: ${tallyText(st)}`});
     if(surgeText(x.surge)) b.push({t:'small', text:surgeText(x.surge)});
   });
