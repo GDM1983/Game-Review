@@ -472,6 +472,7 @@
   .std-rate button:hover{border-color:var(--turf-light);}
   .casc-h{display:flex;align-items:center;gap:10px;width:100%;background:none;border:0;padding:0;text-align:left;cursor:pointer;font:inherit;color:inherit;} .casc-h .panel-title{flex:1;margin:0;}
   .casc-b{display:none;margin-top:14px;} .casc.open>.casc-b{display:block;} .casc.open>.casc-h .chev{transform:rotate(180deg);} .casc{margin-bottom:12px;} .casc .panel{box-shadow:none;border-color:var(--line);}
+  .sd-frame .cp-doc{height:1060px;max-width:820px;margin:10px auto 14px;}
   .cp-doc{display:block;width:100%;border:1px solid var(--line);border-radius:12px;background:#fff;margin:10px 0 14px;height:420px;}
   .cp-rate-t{font-family:var(--serif);font-size:16px;font-weight:600;color:var(--ink);margin:6px 0 4px;}
   .casc-sub{font-size:12.5px;color:var(--ink-soft);} .pl-names .player-card{margin-bottom:8px;}
@@ -1252,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v120';
+const APP_BUILD = 'v121';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2068,7 +2069,6 @@ const LIVE = {
   kpiTotal: id=>kpiTotalInner(id),
   kpiPct: a=>{ const [id,inn]=a.split(':'); const m=S().bowlMetrics.find(x=>x.id===id); return m ? kpiPct(G(), m, +inn) : ''; },
   exportPreview: ()=>matchDocPreview(),
-  seasonPreview: ()=>blocksToHTML(seasonReportBlocks(SV())),
 };
 function live(){
   document.querySelectorAll('[data-live]').forEach(el=>{ const f=LIVE[el.dataset.live]; if(!f) return; const h=f(el.dataset.arg); if(h!==null && h!==undefined && el.innerHTML!==h) el.innerHTML = h; });
@@ -2503,8 +2503,8 @@ function reviewFrame(g, x, kind){
   return `<iframe class="cp-doc" title="${esc(name)} review" srcdoc="${html.replace(/&/g,'&amp;').replace(/"/g,'&quot;')}"></iframe>`;
 }
 /* the same, for several pages (the match report preview in Export) */
-function docFrame(pages, title){
-  let html = docHtml(pages, title, {});
+function docFrame(pages, title, css){
+  let html = docHtml(pages, title, {css: css||''});
   html = html.replace(/<div class="d-bar">[\s\S]*?<\/div>/, '').replace(/<script>[\s\S]*<\/script>\s*<\/body>/, `<script>
     function h(){ try{ var w = frameElement.clientWidth, z = Math.min(1, (w-6)/730); document.body.style.zoom = z; document.body.style.background = '#fff'; document.querySelectorAll('.d-page').forEach(function(pg){ pg.style.margin = '0 auto 14px'; pg.style.boxShadow = 'none'; pg.style.zoom = 1; pg.style.height = 'auto'; }); frameElement.style.height = document.documentElement.scrollHeight + 'px'; }catch(e){} }
     addEventListener('load', h); setTimeout(h, 300); setTimeout(h, 1200); addEventListener('resize', h);
@@ -4031,7 +4031,7 @@ function docHtml(pages, title, opts){
       (document.fonts && document.fonts.ready ? document.fonts.ready : Promise.resolve()).then(function(){ setTimeout(go, 250); });
     }
     ${opts.auto && one ? "window.addEventListener('load', function(){ setTimeout(dl, 500); });" : ''}`;
-  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,450;9..144,560;9..144,650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">${one?'<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>':''}<style>${DOC_CSS}</style></head><body>
+  return `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${esc(title)}</title><link rel="preconnect" href="https://fonts.googleapis.com"><link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,450;9..144,560;9..144,650&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">${one?'<script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"><\/script>':''}<style>${DOC_CSS}${opts.css||''}</style></head><body>
     <div class="d-bar">${one?'<button id="dl" onclick="dl()">Download PDF</button>':''}<button onclick="window.print()">Print or save PDF</button></div>${pages.join('')}<script>${fit}${one?dl:''}<\/script></body></html>`;
 }
 function openDoc(html){
@@ -6318,20 +6318,230 @@ function playerDetail(disc, key){
   </div>`;
 }
 function seasonReportTab(s){
+  const sv = SV(), has_ = sv.games.length;
+  let prev = '';
+  if(has_){ try{ prev = docFrame(seasonDocPages(sv).summary, `${progName()} season summary`, SD_CSS); }catch(e){ console.warn(e); prev = '<div class="muted">Could not build the preview: '+esc((e&&e.message)||e)+'</div>'; } }
   return `
+  <div class="export-bar">
+    <button class="primary-btn" onclick="openSeasonDoc('summary')">Summary (1 page)</button>
+    <button class="ghost-btn" onclick="openSeasonDoc('full')">In depth</button>
+    <button class="ghost-btn" onclick="openSeasonDoc('coach')">Coaches copy</button>
+    <button class="ghost-btn" onclick="copyReport(seasonSummaryBlocks(SV()))">Copy summary for email</button>
+  </div>
+  <div class="panel-note" style="margin:0 0 12px;color:var(--muted,#565F59);font-size:13px;">Built from the season's matches${(SV()!==S())?` (${esc(fmtShort(view.fmt))} only)`:''}. Choose a version, then Print or save PDF. Your own words below appear on the Coaches copy only.</div>
   <div class="two-col">
     <div class="panel"><div class="panel-head"><div class="panel-title">${LE('sr.seasonSummary')}</div></div>
       <textarea class="xl" oninput="setS('seasonSummary',this.value)">${esc(s.seasonSummary)}</textarea></div>
     <div class="panel"><div class="panel-head"><div class="panel-title">${LE('sr.reflections')}</div></div>
       <textarea class="xl" oninput="setS('coachReflections',this.value)">${esc(s.coachReflections)}</textarea></div>
   </div>
-  <div class="export-bar">
-    <button class="primary-btn" onclick="copyReport(seasonReportBlocks(SV()))">Copy for email</button>
-    <button class="ghost-btn" onclick="copyReport(seasonReportBlocks(SV()),true)">Copy as plain text</button>
-    <button class="ghost-btn" onclick="downloadReport(seasonReportBlocks(SV()),fileTag()+'-Season-Report-'+S().name)">Download HTML</button>
-    <button class="ghost-btn" onclick="printReport(seasonReportBlocks(SV()))">Print or save PDF</button>
-  </div>
-  <div class="report-paper" data-live="seasonPreview">${LIVE.seasonPreview()}</div>`;
+  ${prev ? `<div class="sd-frame" style="margin-top:12px;">${prev}</div>` : ''}`;
+}
+
+/* ============================= SEASON REVIEW DOCUMENT =============================
+   One A4 document for the season of whichever program is open (and format, if narrowed), built only from the
+   season's own data: a one-page Summary, the In depth pages, and a Coaches copy. The coach's own words
+   (season summary, reflections, the start/stop/keep boxes) appear on the Coaches copy only. */
+const SD_CSS = `
+  .sd-h{color:#6E1B3C;font-size:12px;margin:14px 18px 5px;text-transform:uppercase;letter-spacing:.06em;}
+  .sd-box{margin:4px 18px 0;border:1px solid #E6E1D4;border-radius:6px;padding:6px 12px 8px;}
+  .sd-tight{padding:2px 6px 4px;}
+  .sd-two{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:4px 18px 0;}
+  .sd-two>div{border:1px solid #E6E1D4;border-radius:6px;padding:4px 12px 8px;} .sd-two h3{font-size:11px;margin:6px 0 4px;color:#6E1B3C;} .sd-two .s h3{color:#2E7D4F;} .sd-two .i h3{color:#B5651D;}
+  .sd-two p{font-size:9.5px;line-height:1.4;margin:0 0 5px;}
+  .sd-t{width:100%;border-collapse:collapse;font-size:9.5px;} .sd-t th{background:#6E1B3C;color:#fff;text-align:left;padding:4px 6px;font-size:8.5px;letter-spacing:.04em;text-transform:uppercase;} .sd-t td{padding:4px 6px;border-bottom:1px solid #E6E1D4;} .sd-t tr.tot td{font-weight:700;background:#FBF7F8;} .sd-t td.win{color:#2E7D4F;font-weight:700;} .sd-t td.loss{color:#B83232;font-weight:700;}
+  .sd-big .sd-t{font-size:11px;} .sd-big .sd-t td,.sd-big .sd-t th{padding:6px 7px;}
+  .sd-games{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 18px 0;} .sd-g{border:1px solid #E6E1D4;border-radius:6px;overflow:hidden;} .sd-g .gh{background:#F4F1E8;padding:7px 10px;font-size:11.5px;font-weight:800;display:flex;justify-content:space-between;gap:8px;} .sd-g .gh em{font-style:normal;color:#2E7D4F;white-space:nowrap;} .sd-g .gh em.l{color:#B83232;} .sd-g .gs{padding:6px 10px 0;font-size:10px;color:#565F59;font-weight:700;} .sd-g p{font-size:11px;line-height:1.5;margin:5px 10px 10px;}
+  .sd-note{font-size:9.5px;color:#565F59;margin:6px 18px 0;line-height:1.4;}
+  .sd-ul{margin:2px 18px 0;padding-left:30px;font-size:11px;line-height:1.55;}
+  .sd-svg{width:100%;height:auto;display:block;} .sd-legend{display:flex;gap:12px;font-size:9px;color:#565F59;margin-top:3px;flex-wrap:wrap;} .sd-legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:4px;vertical-align:-1px;}
+  .sd-hb{margin:4px 0 2px;} .sd-hr{display:flex;align-items:center;gap:8px;font-size:10.5px;margin:3px 0;} .sd-hn{width:30mm;} .sd-ht{flex:1;height:10px;background:#F4F1E8;border-radius:3px;overflow:hidden;} .sd-ht i{display:block;height:100%;border-radius:3px;} .sd-hr b{width:12mm;text-align:right;}
+  .sd-ssk{width:calc(100% - 36px);margin:4px 18px 0;border-collapse:collapse;table-layout:fixed;font-size:9.5px;} .sd-ssk th{padding:5px 8px;color:#fff;text-align:left;font-size:10px;} .sd-ssk th.a{background:#565F59;width:32mm;} .sd-ssk th.st{background:#2B6CB0;} .sd-ssk th.sp{background:#B83232;} .sd-ssk th.k{background:#2E7D4F;} .sd-ssk td{border:1px solid #E6E1D4;vertical-align:top;height:var(--rh,22mm);padding:4px 6px;} .sd-ssk td.l{font-weight:700;background:#FBF7F8;font-size:10px;}
+  .sd-pil{background:#6E1B3C;color:#fff;padding:5px 10px;border-radius:4px;margin:14px 18px 5px;font-size:12.5px;text-transform:uppercase;letter-spacing:.06em;}
+  .sd-pd{font-size:10px;color:#1B1F1C;margin:2px 18px 4px;line-height:1.4;}
+  .sd-q{margin:2px 18px 0;font-size:11px;line-height:1.4;padding-left:30px;} .sd-q li{margin-bottom:2px;} .sd-q div{border-bottom:1px solid #D9D3C4;height:14mm;margin:2px 0 5px;}
+  .sd-words{margin:4px 18px 0;border:1px solid #E6E1D4;border-radius:6px;padding:8px 12px;font-size:11px;line-height:1.5;min-height:24mm;white-space:pre-wrap;}
+  .sd-ed:empty{background:#FBF7F8;}
+`;
+function sdRuns(str){ return String(str||'').split('&').reduce((a,p)=>{ const m = p.replace(/\([^)]*\)/g,'').match(/(?:\d+\/)?(\d+)/); return a + (m ? +m[1] : 0); }, 0); }
+function sdWk(str){ const m = String(str||'').match(/^\s*(\d+)\//); return m ? +m[1] : 10; }
+function sdRows(s){
+  return sortedGames(s).map(g=>{
+    const sc = scoresLine(g), qr = sdRuns(sc.q), orr = sdRuns(sc.o), res = g.result || '';
+    let text = resShow(g);
+    if(isLtd(g) && (res==='Win' || res==='Loss') && !g.dls && qr && orr){
+      const first = firstBatOf(g);
+      if(res==='Win') text = first==='bat' ? `Won by ${qr-orr} runs` : first==='bowl' && sdWk(sc.q)<10 ? `Won by ${10-sdWk(sc.q)} wickets` : 'Won';
+      else text = first==='bowl' ? `Lost by ${orr-qr} runs` : first==='bat' && sdWk(sc.o)<10 ? `Lost by ${10-sdWk(sc.o)} wickets` : 'Lost';
+    } else if(res==='Win') text = text.replace(/^Win/,'Won'); else if(res==='Loss') text = text.replace(/^Loss/,'Lost');
+    const short = g.dls ? 'DLS' : text.replace(/^Won by |^Lost by /,'').replace(/^Won$|^Lost$/,'') || text;
+    return {g, round:g.round||'–', opp:g.opponent||'Opponent TBC', venue:g.venue||'', date:g.date, q:sc.q, o:sc.o, qr, or:orr, res, text, short, margin:(isLtd(g)&&!g.dls&&qr&&orr)?Math.abs(qr-orr):null, marginKind:/runs$/.test(text)?'runs':/wickets$/.test(text)?'wkts':''};
+  });
+}
+/* phase totals across the limited-overs games of one format */
+function sdPhases(games, kind){
+  const groups = new Map();
+  games.filter(isLtd).forEach(g=>{ const cols = phaseKpiCols(g, kind); const fk = fmtOf(g); if(!groups.has(fk)) groups.set(fk, {fmt:fk, games:0, rows:[]});
+    const grp = groups.get(fk); let used = false;
+    cols.forEach((c,i)=>{ if(!c.v) return; used = true; let r = grp.rows.find(x=>x.l===c.l); if(!r){ r = {l:c.l, runs:0, wk:0, balls:0, dot:0, rot:0, rotB:0}; grp.rows.push(r); }
+      const m = parseFloat(c.v[0]), runs = parseFloat(c.v[4]), wk = parseFloat(c.v[5]); if(!isFinite(m) || m<=0 || !isFinite(runs)) return;
+      const balls = kind==='bat' ? runs*100/m : runs/m*6, dot = parseFloat(c.v[1]), rot = parseFloat(c.v[6]);
+      r.runs += runs; r.wk += isFinite(wk)?wk:0; r.balls += balls; if(isFinite(dot)) r.dot += balls*dot; if(isFinite(rot)){ r.rot += balls*rot; r.rotB += balls; } });
+    if(used) grp.games++; });
+  return [...groups.values()].filter(x=>x.rows.some(r=>r.balls>0)).map(x=>({...x, rows:x.rows.slice().sort((a,b)=>(a.l==='Overall')-(b.l==='Overall')).map(r=>({l:r.l, runs:Math.round(r.runs), wk:Math.round(r.wk), balls:r.balls, rr:r.balls?r.runs/r.balls*6:null, dot:r.balls?r.dot/r.balls:null, rot:r.rotB?r.rot/r.rotB:null}))}));
+}
+function sdPhaseTable(rows, kind){
+  const tot = rows.find(r=>r.l==='Overall');
+  return `<table class="sd-t"><tr><th>Phase</th><th>Runs</th><th>Wkts</th><th>Run rate</th><th>Dot ball %</th>${kind==='bat'?'<th>Rotation %</th>':''}</tr>${rows.map(r=>`<tr class="${r===tot?'tot':''}"><td>${esc(r.l)}</td><td>${r.runs}</td><td>${r.wk}</td><td>${r.rr==null?'–':r.rr.toFixed(2)}</td><td>${r.dot==null?'–':Math.round(r.dot)+'%'}</td>${kind==='bat'?`<td>${r.rot==null?'–':Math.round(r.rot)+'%'}</td>`:''}</tr>`).join('')}</table>`;
+}
+function sdChart(rows){
+  const n = rows.length; if(!n) return '';
+  const W=680, H=200, y0=166, hh=126, band=W/n, bw=Math.max(8, Math.min(26, band/2-4)), mx = Math.max(1, ...rows.map(r=>Math.max(r.qr,r.or))), fs = n>8 ? 8.5 : 10;
+  let s = `<svg class="sd-svg" viewBox="0 0 ${W} ${H}"><line x1="0" y1="${y0}" x2="${W}" y2="${y0}" stroke="#C9C3B3"/>`;
+  rows.forEach((r,i)=>{ const cx = band*i+band/2;
+    [[r.qr,'#6E1B3C'],[r.or,'#C9C3B3']].forEach(([v,c],j)=>{ const h = v/mx*hh, x = cx-bw-2+j*(bw+4);
+      s += `<rect x="${x.toFixed(1)}" y="${(y0-h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="${c}"/><text x="${(x+bw/2).toFixed(1)}" y="${(y0-h-4).toFixed(1)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#1B1F1C">${v||''}</text>`; });
+    s += `<text x="${cx.toFixed(1)}" y="${y0+13}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#1B1F1C">R${esc(r.round)} ${esc(oppShort(r.g))}</text><text x="${cx.toFixed(1)}" y="${y0+25}" text-anchor="middle" font-size="${fs-1}" fill="#565F59">${esc(r.short)}</text>`; });
+  return s + `</svg><div class="sd-legend"><span><i style="background:#6E1B3C"></i>Queensland</span><span><i style="background:#C9C3B3"></i>Opposition</span>${rows.some(r=>r.g.dls)?'<span>DLS: decided by the revised target</span>':''}</div>`;
+}
+function sdRoundChart(games, kind, colors){
+  const rows = games.map(g=>{ const cols = phaseKpiCols(g, kind).slice(0,3); return {g, v:cols.map(c=>{ if(!c.v) return null; const m = parseFloat(c.v[0]), r = parseFloat(c.v[4]); if(!isFinite(m)||m<=0) return null; const balls = kind==='bat' ? r*100/m : r/m*6; return balls<12 ? null : (kind==='bat' ? m*0.06 : m); }), labels:cols.map(c=>c.l)}; });
+  const n = rows.length; if(n<2) return '';
+  const W=680, H=128, y0=98, hh=76, band=W/n, bw=Math.max(7, Math.min(14, band/3-2)), mx=9, fs = n>8 ? 7.5 : 8.5;
+  let s = `<svg class="sd-svg" viewBox="0 0 ${W} ${H}"><line x1="0" y1="${y0}" x2="${W}" y2="${y0}" stroke="#C9C3B3"/>`;
+  rows.forEach((r,i)=>{ const cx = band*i+band/2;
+    r.v.forEach((v,j)=>{ const x = cx-1.5*bw-3+j*(bw+3); if(v==null){ s += `<text x="${(x+bw/2).toFixed(1)}" y="${y0-4}" text-anchor="middle" font-size="8" fill="#8A918C">–</text>`; return; }
+      const h = Math.min(v,mx)/mx*hh; s += `<rect x="${x.toFixed(1)}" y="${(y0-h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="${colors[j]}"/><text x="${(x+bw/2).toFixed(1)}" y="${(y0-h-3).toFixed(1)}" text-anchor="middle" font-size="${fs}" font-weight="700" fill="#1B1F1C">${v.toFixed(1)}</text>`; });
+    s += `<text x="${cx.toFixed(1)}" y="${y0+13}" text-anchor="middle" font-size="${fs+1}" font-weight="700" fill="#1B1F1C">R${esc(r.g.round||'–')} ${esc(oppShort(r.g))}</text>`; });
+  const labels = rows[0].labels;
+  return s + `</svg><div class="sd-legend">${labels.map((l,j)=>`<span><i style="background:${colors[j]}"></i>${esc(l)}</span>`).join('')}<span>Runs an over. A dash means the phase was not played or was too short to show.</span></div>`;
+}
+function sdHbars(items, color){
+  const mx = Math.max(1, ...items.map(x=>x[1])); return `<div class="sd-hb">${items.map(([n,v])=>`<div class="sd-hr"><span class="sd-hn">${esc(n)}</span><span class="sd-ht"><i style="width:${v/mx*100}%;background:${color}"></i></span><b>${v}</b></div>`).join('')}</div>`;
+}
+function sdInsights(s, bat, bowl, groups){
+  const strong = [], improve = [];
+  const g0 = groups.slice().sort((a,b)=>b.games-a.games)[0];
+  if(g0 && g0.games>=2){
+    const ph = k=>sdPhases(s.games.filter(g=>fmtOf(g)===g0.fmt), k)[0];
+    const B = (ph('bat')||{rows:[]}).rows.filter(r=>r.l!=='Overall' && r.balls>=60), O = (ph('bowl')||{rows:[]}).rows.filter(r=>r.l!=='Overall' && r.balls>=60);
+    const wk = O.reduce((a,r)=>a+r.wk,0);
+    if(wk>=10){ const top = O.slice().sort((a,b)=>b.wk-a.wk)[0]; if(top.wk/wk>=0.4) strong.push([`Wickets in ${top.l.toLowerCase()}`, `${top.wk} of the ${wk} wickets, at ${top.rr.toFixed(2)} an over.`]); }
+    if(B.length>=2){ const fast = B.slice().sort((a,b)=>b.rr-a.rr)[0], slow = B.slice().sort((a,b)=>a.rr-b.rr)[0];
+      strong.push([`Scoring in ${fast.l.toLowerCase()}`, `${fast.rr.toFixed(2)} an over, the fastest phase.`]);
+      if(slow!==fast) improve.push([`Batting in ${slow.l.toLowerCase()}`, `${slow.rr.toFixed(2)} an over for ${slow.wk} wickets lost.`]);
+      const dotty = B.slice().sort((a,b)=>(b.dot||0)-(a.dot||0))[0]; if(dotty && dotty!==slow && dotty.dot>=45) improve.push([`Dot balls in ${dotty.l.toLowerCase()}`, `${Math.round(dotty.dot)}% of balls faced.`]);
+    }
+  }
+  const big = bat.filter(p=>p.hs>=50); if(big.length){ const b = bat.slice().sort((a,c)=>c.hs-a.hs)[0]; strong.push(['Big innings', `${bat.reduce((a,p)=>a+p.fifties+p.hundreds,0)} scores of 50 or more, the highest ${b.name} ${b.hsText}.`]); }
+  const tr = bat.reduce((a,p)=>a+p.runs,0); if(bat.length>=7 && tr){ const t5 = bat.slice(0,5).reduce((a,p)=>a+p.runs,0); improve.push(['Depth', `Five batters made ${Math.round(t5/tr*100)}% of the runs.`]); }
+  const bw = bowl.filter(p=>p.balls>=60); if(bw.length>=7){ const e = p=>p.runs/(p.balls/6), lead = bw.slice(0,4), rest = bw.slice(4), er = a=>a.reduce((x,p)=>x+p.runs,0)/(a.reduce((x,p)=>x+p.balls,0)/6);
+    if(er(rest)-er(lead)>=0.5) improve.push(['Bowling depth', `The leading four bowlers conceded ${er(lead).toFixed(2)} an over and the others ${er(rest).toFixed(2)}.`]); }
+  return {strong:strong.slice(0,3), improve:improve.slice(0,3)};
+}
+function sdGameText(r){
+  const g = r.g, our = g.batters.filter(b=>!isOppName(g,b.name)), ourB = g.bowlers.filter(b=>!isOppName(g,b.name));
+  const sc = []; our.forEach(b=>[['i1r','i1b','i1no'],['i2r','i2b','i2no']].forEach(([a,c,n])=>{ if(has(b[a])) sc.push({n:b.name, r:num(b[a]), b:num(b[c]), no:!!b[n]}); }));
+  sc.sort((a,b)=>b.r-a.r); const bats = sc.filter(x=>x.r>0).slice(0,3).map(x=>`${docShort(x.n).split(',')[0]} ${x.r}${x.no?'*':''}${x.b?` (${x.b})`:''}`);
+  const bw = []; ourB.forEach(b=>[['i1o','i1r','i1w'],['i2o','i2r','i2w']].forEach(([o,rr,w])=>{ if(has(b[o])) bw.push({n:b.name, w:num(b[w]), r:num(b[rr])}); }));
+  bw.sort((a,b)=>b.w-a.w || a.r-b.r); const bowls = bw.filter(x=>x.w>0).slice(0,3).map(x=>`${docShort(x.n).split(',')[0]} ${x.w}/${x.r}`);
+  const out = [];
+  if(isLtd(g)){ const f = firstBatOf(g); if(f) out.push(f==='bat' ? 'Queensland batted first.' : 'Queensland bowled first.'); }
+  if(bats.length) out.push(`Top scores: ${bats.join(', ')}.`);
+  if(bowls.length) out.push(`Best bowling: ${bowls.join(', ')}.`);
+  if(isLtd(g)){ const rr = k=>phaseKpiCols(g,k).slice(0,3).map(c=>{ if(!c.v) return null; const m = parseFloat(c.v[0]); return isFinite(m) ? (k==='bat'?m*0.06:m).toFixed(1) : null; });
+    const b = rr('bat'), o = rr('bowl'); if(b.some(Boolean)) out.push(`Run rate by phase: batting ${b.map(x=>x||'–').join(' / ')}, bowling ${o.map(x=>x||'–').join(' / ')}.`); }
+  return out.join(' ');
+}
+function sdPage(title, kind, meta, body){
+  return `<section class="d-page"><header class="d-band"><div><div class="d-name">${esc(title)}</div><div class="d-kind">${esc(kind)}</div></div><div class="d-org">${esc((L('app.org')||'Queensland Cricket').toUpperCase())}</div></header><div class="d-meta">${esc(meta)}</div>${body}</section>`;
+}
+function sdPillar(title, data, branches, h){
+  const rows = branches.map(b=>`<tr><td class="l">${b}</td><td contenteditable="true" class="sd-ed"></td><td contenteditable="true" class="sd-ed"></td><td contenteditable="true" class="sd-ed"></td></tr>`).join('');
+  return `<h2 class="sd-pil">${title}</h2><p class="sd-pd"><b>From the data:</b> ${data}</p><table class="sd-ssk" style="--rh:${h}mm"><tr><th class="a">Focus</th><th class="st">Start: bring in what we did not have</th><th class="sp">Stop: what did not work</th><th class="k">Keep: what worked</th></tr>${rows}</table>`;
+}
+function seasonDocPages(s){
+  const rows = sdRows(s), games = rows.map(r=>r.g), rec = seasonRecordCounts(s), bat = battingSeason(s), bowl = bowlingSeason(s), tb = bowlingTeamSeason(s);
+  const fs = seasonFormats(s), ltd = games.filter(isLtd), multi = games.filter(g=>!isLtd(g));
+  const comps = [...new Set(games.map(g=>g.competition).filter(Boolean))];
+  const title = comps.length===1 ? `${comps[0]} ${S().name}` : `${progName()} Season ${S().name}`;
+  const prog = progName(), dates = games.map(g=>g.date).filter(Boolean).sort();
+  const span = dates.length ? (dates[0]===dates[dates.length-1] ? fmtDate(dates[0]) : `${fmtDate(dates[0])} to ${fmtDate(dates[dates.length-1])}`) : '';
+  const meta = [prog, span, `${rec.played} ${rec.played===1?'game':'games'}`, `${rec.Win} won, ${rec.Loss} lost${(rec.Draw+rec.Tie)?`, ${rec.Draw+rec.Tie} drawn or tied`:''}`].filter(Boolean).join(' · ');
+  const runsQ = rows.reduce((a,r)=>a+r.qr,0), runsO = rows.reduce((a,r)=>a+r.or,0);
+  const batPh = sdPhases(games,'bat'), bowlPh = sdPhases(games,'bowl');
+  const ins = sdInsights(s, bat, bowl, batPh);
+  const tops = [...bat.slice(0,2).map(p=>`<b>${esc(p.name)}</b> ${p.runs} runs${p.avg!=null?` at ${f1(p.avg)}`:''}${p.hs>=0?`, highest ${esc(p.hsText)}`:''}.`), ...bowl.filter(p=>p.wkts>0).slice(0,2).map(p=>`<b>${esc(p.name)}</b> ${p.wkts} wickets${p.avg!=null?` at ${f1(p.avg)}`:''}${p.best?`, best ${esc(p.bestText)}`:''}.`)];
+  const sessRows = multi.length ? seasonSessionRows({...s, games:multi}) : null;
+  const sessTally = multi.length ? sessResultTally(multi) : null;
+  const strip = [[`${rec.Win}–${rec.Loss}${(rec.Draw+rec.Tie)?'–'+(rec.Draw+rec.Tie):''}`, 'Won, lost'+((rec.Draw+rec.Tie)?', drawn':'')], [runsQ.toLocaleString('en-AU'), 'Runs scored'], [String(tb.wkts), 'Opposition wickets'], [bat[0]?String(bat[0].runs):'–', bat[0]?`Runs, top scorer ${esc(bat[0].name.split(' ').slice(-1)[0])}`:'Runs, top scorer']];
+  const resTable = `<table class="sd-t"><tr><th>Rd</th><th>Opponent</th><th>Venue, date</th><th>Qld</th><th>Opp</th><th>Result</th></tr>${rows.map(r=>`<tr><td>R${esc(r.round)}</td><td>${esc(r.opp)}</td><td>${esc([r.venue, fmtDate(r.date)].filter(Boolean).join(', '))}</td><td>${esc(r.q||'–')}</td><td>${esc(r.o||'–')}</td><td class="${/^Won|^Win/.test(r.text)?'win':/^Lost|^Loss/.test(r.text)?'loss':''}">${esc(r.text||'–')}</td></tr>`).join('')}</table>`;
+  const phSummary = ltd.length && batPh.length ? batPh.map(grp=>{ const bw = bowlPh.find(x=>x.fmt===grp.fmt); const bwRows = bw ? bw.rows : [];
+    return `<h2 class="sd-h">Phases at a glance${batPh.length>1?', '+esc(fmtShort(grp.fmt)):''}</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Phase</th><th>Batting run rate</th><th>Wickets lost</th><th>Bowling run rate</th><th>Wickets taken</th></tr>${grp.rows.map(r=>{ const o = bwRows.find(x=>x.l===r.l); return `<tr class="${r.l==='Overall'?'tot':''}"><td>${esc(r.l)}</td><td>${r.rr==null?'–':r.rr.toFixed(2)}</td><td>${r.wk}</td><td>${o&&o.rr!=null?o.rr.toFixed(2):'–'}</td><td>${o?o.wk:'–'}</td></tr>`; }).join('')}</table></div>`; }).join('') : '';
+  const teamBat = kpiVals('bat', teamSums(games,'bat',0), !!multi.length && !ltd.length).filter(([,x])=>x!=='–'), teamBowl = kpiVals('bowl', teamSums(games,'bowl',0), !!multi.length && !ltd.length).filter(([,x])=>x!=='–');
+  const insHtml = (ins.strong.length || ins.improve.length)
+    ? `<div class="sd-two"><div class="s"><h3>Where we were strong</h3>${ins.strong.map(([a,b])=>`<p><b>${esc(a)}:</b> ${esc(b)}</p>`).join('')||'<p>–</p>'}</div><div class="i"><h3>Where we can improve</h3>${ins.improve.map(([a,b])=>`<p><b>${esc(a)}:</b> ${esc(b)}</p>`).join('')||'<p>–</p>'}</div></div>`
+    : `<div class="sd-two"><div><h3>Team batting</h3>${teamBat.map(([a,b])=>`<p><b>${esc(a)}:</b> ${esc(b)}</p>`).join('')||'<p>–</p>'}</div><div><h3>Team bowling</h3>${teamBowl.map(([a,b])=>`<p><b>${esc(a)}:</b> ${esc(b)}</p>`).join('')||'<p>–</p>'}</div></div>`;
+  const sessLine = sessTally && (sessTally.won+sessTally.even+sessTally.lost) ? `<p class="sd-note">Sessions across the season: ${esc(tallyText(sessTally))}.</p>` : '';
+  const P1 = sdPage(title, 'SEASON REVIEW · SUMMARY', meta,
+    `<div class="d-strip">${strip.map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>
+    ${rows.length?`<h2 class="sd-h">Runs scored and conceded in each game</h2><div class="sd-box">${sdChart(rows)}</div>`:''}
+    <h2 class="sd-h">Results</h2><div class="sd-box sd-tight">${resTable}</div>
+    <h2 class="sd-h">What the data shows</h2>${insHtml}${sessLine}${phSummary}
+    ${tops.length?`<h2 class="sd-h">Standouts</h2><p class="sd-note" style="font-size:10.5px;color:#1B1F1C;margin-top:0">${tops.join(' ')}</p>`:''}`);
+  // ---- in depth
+  const perPage = 6, pages = [];
+  for(let i=0;i<rows.length;i+=perPage){
+    const cards = rows.slice(i,i+perPage).map(r=>`<div class="sd-g"><div class="gh"><span>Round ${esc(r.round)} · ${esc(r.opp)}</span><em class="${/^Lost|^Loss/.test(r.text)?'l':''}">${esc(r.text||'')}</em></div><div class="gs">${esc([r.venue, fmtDate(r.date)].filter(Boolean).join(', '))} · Qld ${esc(r.q||'–')} v ${esc(r.o||'–')}</div><p>${esc(sdGameText(r))}</p></div>`).join('');
+    pages.push(sdPage(title, 'SEASON REVIEW · IN DEPTH · GAME BY GAME', i===0?'All games':'All games, continued', `<div class="sd-games">${cards}</div>`));
+  }
+  let ph = '';
+  batPh.forEach(grp=>{ const bw = bowlPh.find(x=>x.fmt===grp.fmt), gg = games.filter(g=>fmtOf(g)===grp.fmt), lab = batPh.length>1 ? ' · '+fmtShort(grp.fmt) : '';
+    ph += `<h2 class="sd-h">Batting${esc(lab)}</h2><div class="sd-box sd-tight">${sdPhaseTable(grp.rows,'bat')}</div>${bw?`<h2 class="sd-h">Bowling${esc(lab)}</h2><div class="sd-box sd-tight">${sdPhaseTable(bw.rows,'bowl')}</div>`:''}`;
+    const c1 = sdRoundChart(gg,'bat',['#6E1B3C','#B5617F','#E0A23E']), c2 = sdRoundChart(gg,'bowl',['#1F4E79','#5B8DB8','#E0A23E']);
+    if(c1) ph += `<h2 class="sd-h">Batting run rate by game</h2><div class="sd-box">${c1}</div>`; if(c2) ph += `<h2 class="sd-h">Runs conceded an over by game</h2><div class="sd-box">${c2}</div>`; });
+  if(sessRows){
+    ph += `<h2 class="sd-h">By session${fs.includes('multi')&&fs.length>1?', '+esc(fmtShort('multi')):''}</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Session</th><th>Won</th><th>Even</th><th>Lost</th><th>Qld runs</th><th>Qld wkts lost</th><th>Opp runs</th><th>Opp wkts lost</th></tr>${sessRows.map(r=>`<tr><td>${r.n}</td><td>${r.res.won}</td><td>${r.res.even}</td><td>${r.res.lost}</td><td>${r.q.r}</td><td>${r.q.w}</td><td>${r.o.r}</td><td>${r.o.w}</td></tr>`).join('')}</table></div>`;
+  }
+  if(ph){ ph += (ltd.length?`<p class="sd-note">Phase figures come from the overs breakdown entered or imported for each game. Rotation is the share of balls that are not dots, fours or sixes.</p>`:''); pages.push(sdPage(title, 'SEASON REVIEW · IN DEPTH · PHASES', 'Batting and bowling by phase', ph)); }
+  const tbat = bat.slice(0,14), tbowl = bowl.filter(p=>p.balls>0).slice(0,12);
+  const batTbl = `<table class="sd-t"><tr><th>Player</th><th>Inns</th><th>Runs</th><th>Avg</th><th>S/R</th><th>HS</th><th>50+</th><th>100+</th></tr>${tbat.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.inns}</td><td>${p.runs}</td><td>${p.avg==null?'–':f1(p.avg)}</td><td>${p.sr==null?'–':f1(p.sr)}</td><td>${esc(p.hsText)}</td><td>${p.fifties}</td><td>${p.hundreds}</td></tr>`).join('')}</table>`;
+  const bowlTbl = `<table class="sd-t"><tr><th>Player</th><th>Overs</th><th>Wkts</th><th>Runs</th><th>Avg</th><th>Econ</th><th>Dot %</th><th>Best</th></tr>${tbowl.map(p=>`<tr><td>${esc(p.name)}</td><td>${p.overs}</td><td>${p.wkts}</td><td>${p.runs}</td><td>${p.avg==null?'–':f1(p.avg)}</td><td>${p.econ==null?'–':f2(p.econ)}</td><td>${esc(String(p.dotPct))}</td><td>${esc(p.bestText)}</td></tr>`).join('')}</table>`;
+  const trT = bat.reduce((a,p)=>a+p.runs,0), top5 = bat.slice(0,5).reduce((a,p)=>a+p.runs,0), wT = bowl.reduce((a,p)=>a+p.wkts,0);
+  pages.push(sdPage(title, 'SEASON REVIEW · IN DEPTH · PLAYERS', 'Our players only', `<h2 class="sd-h">Batting</h2><div class="sd-box sd-tight">${batTbl}</div><h2 class="sd-h">Bowling</h2><div class="sd-box sd-tight">${bowlTbl}</div>
+    <div class="sd-two" style="margin-top:12px"><div><h3>Runs scored</h3>${sdHbars(bat.slice(0,6).map(p=>[p.name.split(' ').slice(-1)[0], p.runs]),'#6E1B3C')}</div><div><h3>Wickets taken</h3>${sdHbars(bowl.filter(p=>p.wkts>0).slice(0,8).map(p=>[p.name.split(' ').slice(-1)[0], p.wkts]),'#1F4E79')}</div></div>
+    <p class="sd-note">${bat.length>=5&&trT?`The top five batters made ${top5} of the ${trT} runs (${Math.round(top5/trT*100)}%). `:''}${bowl.length&&wT?`The bowlers took ${wT} wickets.`:''}${bat.length>14?` The top 14 batters are shown.`:''}</p>`));
+  // ---- coaches copy
+  const wtp = wtpAverages(s), wtpRows = WTP_KEYS.filter(k=>wtp[k].n);
+  const close = rows.filter(r=>r.margin!=null && ((r.marginKind==='runs'&&r.margin<=10)||(r.marginKind==='wkts'&&r.margin<=2))).length, dls = rows.filter(r=>r.g.dls).length;
+  const skillData = ins.strong.concat(ins.improve).slice(0,3).map(([a,b])=>`${a}: ${b.replace(/\.$/,'')}`).join('; ') || (teamBat.length ? `Team batting ${teamBat.slice(0,2).map(([a,b])=>a+' '+b).join(', ')}; bowling ${teamBowl.slice(0,2).map(([a,b])=>a+' '+b).join(', ')}.` : 'Figures are on the In depth pages.');
+  const mindData = (close||dls) ? `${close?`${close} ${close===1?'game was':'games were'} decided by 10 runs or fewer (or 2 wickets or fewer)`:''}${close&&dls?', ':''}${dls?`${dls} by DLS`:''}.` : 'The results and margins are on the Summary page.';
+  const meta2 = `Coaches' copy · The program develops Queensland's next generation on and off the field, prepares them for a Bulls or Heat environment, and exposes them to pressure while helping them work through it.`;
+  const words = t=>`<div class="sd-words">${esc((t||'').trim())}</div>`;
+  const P5 = sdPage(title, 'SEASON REVIEW · COACHES', meta2, `<h2 class="sd-h">Season summary</h2>${words(s.seasonSummary)}<h2 class="sd-h">Coach reflections</h2>${words(s.coachReflections)}
+    ${wtpRows.length?`<h2 class="sd-h">Average match ratings</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Category</th><th>Average</th><th>Matches rated</th></tr>${wtpRows.map(k=>`<tr><td>${esc(wtpLabel(k))}</td><td>${f1(wtp[k].avg)} / 5</td><td>${wtp[k].n}</td></tr>`).join('')}</table></div>`:''}
+    ${sdPillar('1. Skill development', esc(skillData), ['Batting','Bowling','Fielding (coach assessed)'], wtpRows.length?26:34)}`);
+  const P7 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · start is what we should bring in that we did not have, stop is what did not work, and keep is what worked and stays`, sdPillar('2. Performance mindset', esc(mindData), ['Performing under pressure','Routines and preparation','Responding to setbacks'], 30) + sdPillar('3. Physical performance', 'Physical measures are not in the match data, so this section is coach assessed.', ['Strength and fitness','Load and recovery','Availability and injuries'], 30));
+  const QS = ['What did we do well across the program, and what do the numbers not show?','Where are our biggest gaps, as a team and as individual players?','Which players are closest to a Bulls or Heat environment, and what is the next thing each one needs to learn?','If we change one thing next season, what will make the biggest difference?'];
+  const fld = rows.map(r=>{ const t = fieldingTotals([r.g]); return `<tr><td>R${esc(r.round)}</td><td>${esc(r.opp)}</td><td class="sd-ed" contenteditable="true">${t.n?t.taken:''}</td><td class="sd-ed" contenteditable="true">${t.n?t.dropped:''}</td><td class="sd-ed" contenteditable="true">${t.n&&r.g.fielding&&has(r.g.fielding.ro)?t.ro:''}</td><td class="sd-ed" contenteditable="true"></td></tr>`; }).join('');
+  const P8 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · the pathway and fielding`, `<h2 class="sd-h">Across the three pillars</h2><ol class="sd-q">${QS.map(q=>`<li>${q}<div contenteditable="true"></div></li>`).join('')}</ol>
+    <h2 class="sd-h">Fielding</h2><p class="sd-note" style="margin-top:0">Fielding is entered by the coaches. Figures shown are what was recorded in the app; correct them as needed.</p><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Rd</th><th>Opposition</th><th>Catches taken</th><th>Catches dropped</th><th>Run-outs</th><th>Coach notes</th></tr>${fld}</table></div>`);
+  return {title, summary:[P1], full:pages, coach:[P5,P7,P8]};
+}
+function openSeasonDoc(mode){
+  const s = SV(); if(!s.games.length){ toast('Add a match first'); return; }
+  const d = seasonDocPages(s), pages = mode==='summary' ? d.summary : mode==='full' ? [...d.summary, ...d.full] : [...d.summary, ...d.full, ...d.coach];
+  const nm = {summary:'Summary', full:'In-depth', coach:'Coaches-copy'}[mode] || 'Review';
+  try{ openDoc(docHtml(pages, `${d.title} ${nm}`, {filename: `${fileTag()}-Season-Review-${nm}-${S().name}.pdf`.replace(/[^\w\-.]+/g,'-'), css: SD_CSS})); }catch(e){ console.warn(e); toast('Could not build the review: '+((e&&e.message)||e)); }
+}
+function seasonSummaryBlocks(s){
+  const rows = sdRows(s), rec = seasonRecordCounts(s), bat = battingSeason(s), bowl = bowlingSeason(s), b = [];
+  b.push({t:'title', text:`${progName()} ${L('sr.reportTitle')}`, sub:`Season ${s.name}`});
+  b.push({t:'kv', rows:[[L('stat.played'),rec.played],[L('stat.wins'),rec.Win],[L('stat.losses'),rec.Loss],[L('stat.draws'),rec.Draw+rec.Tie]]});
+  b.push({t:'h', text:'Results'}, {t:'table', head:['Rd','Opponent','Qld','Opp','Result'], rows:rows.map(r=>[r.round, r.opp, r.q||'–', r.o||'–', r.text||'–'])});
+  const t = [...bat.slice(0,3).map(p=>`${p.name} ${p.runs} runs${p.avg!=null?` at ${f1(p.avg)}`:''}`), ...bowl.filter(p=>p.wkts>0).slice(0,3).map(p=>`${p.name} ${p.wkts} wickets${p.avg!=null?` at ${f1(p.avg)}`:''}`)];
+  if(t.length) b.push({t:'h', text:'Standouts'}, {t:'p', text:t.join('. ')+'.'});
+  return b;
 }
 
 /* ============================= CHARTS ============================= */
@@ -6499,64 +6709,6 @@ function briefBlocks(g, s){
     const p=people.get(k); x.files.forEach((f,i)=>{ if(!p.files.some(y=>y.url===f.url)) p.files.push({kind: x.files.length>1?`${kind} ${i+1}`:kind, url:f.url}); }); };
   ourOnly(g).batters.forEach(x=>addFiles(x,'Batting')); ourOnly(g).bowlers.forEach(x=>addFiles(x,'Bowling'));   // only our players get a player review
   if(people.size) b.push({t:'h', text:'Player reviews'}, {t:'reviews', items:[...people.values()]});
-  return b;
-}
-function seasonReportBlocks(s){
-  const b = [], r = seasonRecordCounts(s), games = sortedGames(s);
-  const bat = battingSeason(s), bowl = bowlingSeason(s), wtp = wtpAverages(s);
-  const fs = seasonFormats(s), mixed = fs.length>1, lo = s.games.some(isLtd);
-  b.push({t:'title', text:`${progName()} ${L('sr.reportTitle')}`, sub:`Season ${s.name}${(fs.length===1 && s!==S() && S().games.some(g=>fmtOf(g)!==fs[0]))?`, ${fmtShort(fs[0])} matches`:''}`});
-  b.push({t:'kv', rows:[[L('stat.played'),r.played],[L('stat.wins'),r.Win],[L('stat.losses'),r.Loss],[L('stat.draws'),r.Draw+r.Tie]]});
-  b.push({t:'h', text:L('sr.seasonSummary')}, {t:'p', text:s.seasonSummary});
-  b.push({t:'h', text:L('sr.games')});
-  if(!games.length) b.push({t:'p', text:''});
-  games.forEach(g=>{
-    const sc = scoresLine(g);
-    b.push({t:'h3', text:gameTitle(g), meta:[mixed||fmtOf(g)!==defaultFormat(s.programId)?fmtShort(fmtOf(g)):'', g.result, g.venue, fmtDate(g.date)].filter(Boolean).join(', ')});
-    if(sc.q||sc.o) b.push({t:'small', text:`QLD ${sc.q||'–'}   ${oppShort(g)} ${sc.o||'–'}`});
-    if(!isLtd(g) && sessHasData(g)) b.push({t:'small', text:`${L('gs.sessions')}: `+DAYS.filter(d=>sessTotals(g,dd=>dd===d).q.n+sessTotals(g,dd=>dd===d).o.n).map(d=>{ const t=sessTotals(g,dd=>dd<=d); return `Day ${d} close QLD ${innText(t,'q',false)}, ${oppShort(g)} ${innText(t,'o',false)}`; }).join('; ')});
-    if(safeUrl(g.scorecardUrl)) b.push({t:'linkline', text:'Scorecard', href:safeUrl(g.scorecardUrl)});
-    b.push({t:'p', text:g.summary});
-  });
-  const sr = seasonSessionRows(s);
-  if(sr){
-    b.push({t:'h', text:L('gs.sessions')+(mixed?', '+fmtShort('multi'):'')}, {t:'table', head:['Session','Won','Even','Lost','Overs batted','Runs','Wkts lost','S/R','Overs bowled','Runs conceded','Wkts taken','E/R'], rows:sr.map(r=>[`Session ${r.n}`, r.res.won, r.res.even, r.res.lost, r.q.b?ballsToOvers(r.q.b):'–', r.q.r, r.q.w, srOf(r.q), r.o.b?ballsToOvers(r.o.b):'–', r.o.r, r.o.w, erOf(r.o)])});
-    const st = sessResultTally(s.games.filter(g=>!isLtd(g))); if(st.won+st.even+st.lost) b.push({t:'small', text:`Sessions across the season: ${tallyText(st)}`});
-  }
-  ['od','t20'].forEach(f=>{
-    const x = ltdSeasonRows(s.games, f); if(!x) return;
-    const row = r=>[r.lbl, r.phase?'':r.res.won, r.phase?'':r.res.even, r.phase?'':r.res.lost, srOf(r.bat), r.bat.w, dotPct(r.bat), bndPct(r.bat), erOf(r.bowl), r.bowl.w, dotPct(r.bowl), bndPct(r.bowl)];
-    b.push({t:'h', text:`${L('gs.overs')}, ${fmtShort(f)}`}, {t:'table', head:['Overs','Won','Even','Lost','Bat S/R','Wkts lost','Bat dot %','Bat 4s/6s %','Bowl E/R','Wkts taken','Bowl dot %','Bowl 4s/6s %'], rows:[...x.blocks.map(row), ...x.phases.map(row)]});
-    const st = sessResultTally(x.games); if(st.won+st.even+st.lost) b.push({t:'small', text:`Blocks across the season: ${tallyText(st)}`});
-    if(surgeText(x.surge)) b.push({t:'small', text:surgeText(x.surge)});
-  });
-  b.push({t:'h', text:L('tab.batting')});
-  { const v = kpiVals('bat', teamSums(s.games,'bat',0)).filter(([,x])=>x!=='–'); if(v.length) b.push({t:'small', text:`Team batting KPIs: ${v.map(([l,x])=>`${l} ${x}`).join(', ')}`}); }
-  if(bat.length){
-    b.push({t:'table', head:['Player','Inns','Runs','Avg','S/R','HS','Dot %','4s/6s %','BPB','50+','100+'], rows:bat.map(p=>[p.name,p.inns,p.runs,f2(p.avg),f1(p.sr),p.hsText,p.dotPct,p.bndPct,p.bpb,p.fifties,p.hundreds])});
-    const pb = partnershipBuckets(s.games);
-    b.push({t:'small', text:`${L('bat.partnerships')}: ${pb.fifty} of 50–99, ${pb.hundred} of 100–149, ${pb.oneFifty} of 150+`});
-    const ms = milestoneCounts(s.games,'bat',s.batMilestoneTypes).filter(m=>m.count);
-    if(ms.length) b.push({t:'small', text:`${L('bat.milestones')}: ${ms.map(m=>`${m.count} × ${m.type}`).join(', ')}`});
-    bat.filter(p=>((s.playerNotes[p.key]||{}).bat||'').trim()).forEach(p=>b.push({t:'h3', text:p.name, meta:`${p.runs} runs at ${f2(p.avg)}`}, {t:'p', text:s.playerNotes[p.key].bat}));
-  } else b.push({t:'p', text:''});
-  b.push({t:'h', text:L('tab.bowling')});
-  { const v = kpiVals('bowl', teamSums(s.games,'bowl',0)).filter(([,x])=>x!=='–'); if(v.length) b.push({t:'small', text:`Team bowling KPIs: ${v.map(([l,x])=>`${l} ${x}`).join(', ')}`}); }
-  if(bowl.length){
-    b.push({t:'table', head:['Player','Overs','Mdns','Runs','Wkts','Avg','E/R','Best','Dot %','4s/6s %','BPB'], rows:bowl.map(p=>[p.name,p.overs,p.maidens,p.runs,p.wkts,f2(p.avg),f2(p.econ),p.bestText,p.dotPct,p.bndPct,p.bpb])});
-    const tb = bowlingTeamSeason(s);
-    b.push({t:'small', text:`${L('bowl.summary')}: ${tb.wkts} wickets${tb.metrics.filter(m=>m.total).map(m=>`, ${m.total} ${m.label.toLowerCase()}`).join('')}`});
-    const ms = milestoneCounts(s.games,'bowl',s.bowlMilestoneTypes).filter(m=>m.count);
-    if(ms.length) b.push({t:'small', text:`${L('bowl.milestones')} (per innings in multi-day, per game in 50-over and T20): ${ms.map(m=>`${m.count} × ${m.type}`).join(', ')}`});
-    bowl.filter(p=>((s.playerNotes[p.key]||{}).bowl||'').trim()).forEach(p=>b.push({t:'h3', text:p.name, meta:`${p.wkts} wickets at ${f2(p.avg)}`}, {t:'p', text:s.playerNotes[p.key].bowl}));
-  } else b.push({t:'p', text:''});
-  const ft = fieldingTotals(s.games);
-  if(fieldingHasData(ft)){
-    b.push({t:'h', text:L('tab.fielding')}, fieldingTable(ft), {t:'small', text:`Run outs ${ft.ro}, direct hits ${ft.dh}, boundary saves ${ft.bs}`});
-  }
-  b.push({t:'h', text:L('tab.wtp')});
-  b.push({t:'table', head:['Category','Average','Matches rated'], rows:WTP_KEYS.map(k=>[wtpLabel(k), wtp[k].n?f1(wtp[k].avg)+' / 5':'–', wtp[k].n])});
-  b.push({t:'h', text:L('sr.reflections')}, {t:'p', text:s.coachReflections});
   return b;
 }
 const EM = {
