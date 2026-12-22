@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v128';
+const APP_BUILD = 'v129';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6489,9 +6489,9 @@ function seasonDocPages(s){
   const close = rows.filter(r=>r.margin!=null && ((r.marginKind==='runs'&&r.margin<=10)||(r.marginKind==='wkts'&&r.margin<=2))).length, dls = rows.filter(r=>r.g.dls).length;
   const skillData = ins.strong.concat(ins.improve).slice(0,3).map(([a,b])=>`${a}: ${b.replace(/\.$/,'')}`).join('; ') || (teamBat.length ? `Team batting ${teamBat.slice(0,2).map(([a,b])=>a+' '+b).join(', ')}; bowling ${teamBowl.slice(0,2).map(([a,b])=>a+' '+b).join(', ')}.` : 'Figures are on the In depth pages.');
   const mindData = (close||dls) ? `${close?`${close} ${close===1?'game was':'games were'} decided by 10 runs or fewer (or 2 wickets or fewer)`:''}${close&&dls?', ':''}${dls?`${dls} by DLS`:''}.` : 'The results and margins are on the Summary page.';
-  const meta2 = `Coaches' copy · The program develops Queensland's next generation on and off the field, prepares them for a Bulls or Heat environment, and exposes them to pressure while helping them work through it.`;
+  const meta2 = `Coaches' copy`;
   const words = t=>`<div class="sd-words">${esc((t||'').trim())}</div>`;
-  const P5 = sdPage(title, 'SEASON REVIEW · COACHES', meta2, `<h2 class="sd-h">Season summary</h2>${words(s.seasonSummary)}<h2 class="sd-h">Coach reflections</h2>${words(s.coachReflections)}
+  const P5 = sdPage(title, 'SEASON REVIEW · COACHES', meta2, `${purposeDocHtml()}<h2 class="sd-h">Season summary</h2>${words(s.seasonSummary)}<h2 class="sd-h">Coach reflections</h2>${words(s.coachReflections)}
     ${wtpRows.length?`<h2 class="sd-h">Average match ratings</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Category</th><th>Average</th><th>Matches rated</th></tr>${wtpRows.map(k=>`<tr><td>${esc(wtpLabel(k))}</td><td>${f1(wtp[k].avg)} / 5</td><td>${wtp[k].n}</td></tr>`).join('')}</table></div>`:''}
     ${sdPillar('1. Skill development', esc(skillData), ['Batting','Bowling','Fielding'], wtpRows.length?17:22, 'skill')}`);
   const P7 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · start is what we should bring in that we did not have, stop is what did not work, and keep is what worked and stays`, sdPillar('2. Performance mindset', esc(mindData), ['Performing under pressure','Routines and preparation','Responding to setbacks'], 24, 'mind') + sdPillar('3. Physical performance', '', ['Strength and fitness','Load and recovery','Availability and injuries'], 24, 'phys'));
@@ -6504,10 +6504,23 @@ function seasonDocPages(s){
   const PP = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · our coach review of each player`, `<h2 class="sd-h">Players</h2>${plist.length?`<div class="sd-box sd-tight"><table class="sd-t"><tr><th style="width:30mm">Player</th><th>Batting</th><th>Bowling</th><th style="width:22mm">Interview</th></tr>${plist.map(({p,n})=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc((n.bat||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${esc((n.bowl||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${psDone(S(),p.key)?'Done':'–'}</td></tr>`).join('')}</table></div><p class="sd-note">Written on each player's page in the Players tab.</p>`:'<p class="sd-note">No players yet.</p>'}`);
   return {title, summary:[P1], full:pages, coach:[P5,P7,P8,PP,P9]};
 }
+const PROGRAM_PURPOSE = {
+  purpose:"To win national championships and develop the next generation of Queensland cricketers, on and off the field.",
+  focus:[
+    ['Perform under pressure','Create an environment that exposes players to pressure and gives them the skills to work through it when it matters.'],
+    ['Prepare for the next level','Give players the tools and understanding to step into a Bulls or Heat environment if and when the opportunity comes, so it is not a surprise.'],
+    ['Own their journey','Develop self-determining cricketers who understand their own development and do not rely on coaches and staff.']]};
+function purposeDocHtml(){
+  return `<h2 class="sd-h">Our purpose and focus</h2><div class="sd-box" style="border-left:4px solid #E0A23E;"><p style="margin:4px 0 6px;font-size:11px;font-weight:800;color:#6E1B3C;">${esc(PROGRAM_PURPOSE.purpose)}</p><ol style="margin:0;padding-left:20px;font-size:10px;line-height:1.45;">${PROGRAM_PURPOSE.focus.map(([a,b])=>`<li style="margin-bottom:3px;"><b>${esc(a)}.</b> ${esc(b)}</li>`).join('')}</ol></div>`;
+}
+function purposeFillHtml(){
+  return `<div class="purpose"><div class="pk">Our purpose and focus</div><div class="pp">${esc(PROGRAM_PURPOSE.purpose)}</div><div class="pf">${PROGRAM_PURPOSE.focus.map(([a,b],i)=>`<div><b>${i+1}. ${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div></div>`;
+}
 /* ============================= FILL-IN FILES (staff sheet, player questions) =============================
    One self-contained HTML file each. The person types into it on any laptop, presses Save, and gets the same
    file back with their answers kept inside it. The runtime below runs inside that file, not in the app. */
 const FILL_CSS = `
+.purpose{background:#fff;border:1px solid #E6E1D4;border-radius:12px;padding:16px 18px;margin:18px 0}.purpose .pk{font-size:12px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:#E0A23E}.purpose .pp{font-size:17px;font-weight:800;color:#6E1B3C;margin:4px 0 10px}.purpose .pf{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}.purpose .pf div{border-left:4px solid #6E1B3C;padding-left:10px}.purpose b{display:block;font-size:14px}.purpose span{font-size:13px;color:#565F59}
 *{box-sizing:border-box}body{margin:0;background:#F6F2E9;color:#1B1F1C;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;line-height:1.45}
 .top{background:linear-gradient(135deg,#6E1B3C,#8A2650);color:#fff;padding:26px 22px 22px}.wrap{max-width:980px;margin:0 auto}
 .top h1{margin:0;font-size:28px;letter-spacing:.2px}.top .k{color:#E0A23E;font-size:12px;font-weight:800;letter-spacing:.14em;text-transform:uppercase;margin-top:6px}.top .m{opacity:.85;font-size:13px;margin-top:8px;max-width:760px}
@@ -6599,7 +6612,7 @@ function fillFileHtml(cfg){
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(cfg.title)}</title><style>${FILL_CSS}</style></head><body>
 <header class="top"><div class="wrap"><div class="k">${esc(cfg.kicker)}</div><h1>${esc(cfg.title)}</h1><div class="m">${esc(cfg.meta)}</div>
 <div class="name"><label for="nm">${esc(cfg.nameLabel)}</label><input id="nm" type="text" autocomplete="off"></div></div></header>
-<main class="wrap"><div class="intro">${cfg.intro}</div><div id="app"></div></main>
+<main class="wrap">${purposeFillHtml()}<div class="intro">${cfg.intro}</div><div id="app"></div></main>
 <div class="bar"><div class="wrap"><div class="st" id="st"></div><button class="btn g" id="pr" type="button">Print or save as PDF</button><button class="btn go" id="sv2" type="button">Save my answers</button></div></div>
 <script type="application/json" id="cfg">${j}<\/script><script type="application/json" id="sv">{}<\/script>
 <script>(${FILL_RUNTIME.toString()})();<\/script></body></html>`;
@@ -6610,7 +6623,7 @@ function downloadHtml(name, html){
 function staffFillCfg(){
   const phases = CTX_PHASES.map(([n,w],i)=>({id:'ph'+i, label:n, sub:w, fields:CTX_COLS.map(([c,l])=>({k:c, label:l.split(':')[0], hint:l.split(': ')[1]||'', cls:{s:'start',p:'stop',k:'keep'}[c], ph:'What comes to mind for '+n.toLowerCase()+'?'}))}));
   return {id:'staff-'+P()+'-'+S().id, file:`${fileTag()}-Program-Review-Staff-Sheet`, kicker:'Program review · staff pre-fill', title:`${progName()} Season ${S().name}`,
-    meta:`The program develops Queensland's next generation on and off the field, prepares them for a Bulls or Heat environment, and exposes them to pressure while helping them work through it.`,
+    meta:'Your own notes for our program review. We agree the final view together in the room.',
     nameLabel:'Your name', intro:`<b>Before the program review meeting.</b> Choose a pillar, then a phase, and add what comes to mind. <b>Start</b> is what we should bring in that we did not have. <b>Stop</b> is what did not work. <b>Keep</b> is what worked and stays. Press <b>Save my answers</b> when you are done and bring the saved file with you.`,
     groups:[...CTX_PILLARS.map(([pil,title,areas])=>({id:pil, title:title.replace(/^\d\.\s*/,''), short:title.replace(/^\d\.\s*/,''), think:areas.join(', '), mode:'tabs', items:phases.map(x=>({...x}))})),
       {id:'q', title:'Across the program', short:'Guiding questions', mode:'stack', note:'Looking across all three pillars and all four phases.', items:CTX_QS.map((q,i)=>({id:'q'+i, label:q, fields:[{k:'a', label:'Your answer', cls:'q'}]}))}]};
