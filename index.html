@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v125';
+const APP_BUILD = 'v126';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6277,6 +6277,7 @@ function seasonReportTab(s){
     <button class="primary-btn" onclick="openSeasonDoc('summary')">Summary (1 page)</button>
     <button class="ghost-btn" onclick="openSeasonDoc('full')">In depth</button>
     <button class="ghost-btn" onclick="openSeasonDoc('coach')">Coaches copy</button>
+    <button class="ghost-btn" onclick="openSeasonPack()">Full season pack (save)</button>
     <button class="ghost-btn" onclick="copyReport(seasonSummaryBlocks(SV()))">Copy summary for email</button>
   </div>
   <div class="panel-note" style="margin:0 0 12px;color:var(--muted,#565F59);font-size:13px;">Built from the season's matches${(SV()!==S())?` (${esc(fmtShort(view.fmt))} only)`:''}. Choose a version, then Print or save PDF. Your own words below appear on the Coaches copy only.</div>
@@ -6500,6 +6501,14 @@ function seasonDocPages(s){
   const PP = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · our coach review of each player`, `<h2 class="sd-h">Players</h2>${plist.length?`<div class="sd-box sd-tight"><table class="sd-t"><tr><th style="width:30mm">Player</th><th>Batting</th><th>Bowling</th><th style="width:22mm">Interview</th></tr>${plist.map(({p,n})=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc((n.bat||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${esc((n.bowl||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${psDone(S(),p.key)?'Done':'–'}</td></tr>`).join('')}</table></div><p class="sd-note">Written on each player's page in the Players tab.</p>`:'<p class="sd-note">No players yet.</p>'}`);
   return {title, summary:[P1], full:pages, coach:[P5,P7,P8,PP,P9]};
 }
+function openSeasonPack(){
+  const s = SV(); if(!s.games.length){ toast('Add a match first'); return; }
+  try{
+    const d = seasonDocPages(s), pages = [...d.summary, ...d.full, ...d.coach];
+    playersList(s).forEach(p=>{ try{ pages.push(...playerSeasonDocPages(p.key,'review')); }catch(e){ console.warn(e); } });
+    openDoc(docHtml(pages, `${d.title} Season pack`, {filename: `${fileTag()}-Season-Pack-${S().name}.pdf`.replace(/[^\w\-.]+/g,'-'), css: SD_CSS}));
+  }catch(e){ console.warn(e); toast('Could not build the pack: '+((e&&e.message)||e)); }
+}
 function openSeasonDoc(mode){
   const s = SV(); if(!s.games.length){ toast('Add a match first'); return; }
   const d = seasonDocPages(s), pages = mode==='summary' ? d.summary : mode==='full' ? [...d.summary, ...d.full] : [...d.summary, ...d.full, ...d.coach];
@@ -6520,12 +6529,13 @@ function seasonSummaryBlocks(s){
    One page per player: the season's data, the A4 page for each game, and the player's own review (what they have done
    well, where they have developed, where they can still develop, each as what / why / how) plus their feedback on the program.
    The coach types or pastes the player's answers here; the program feedback flows into the Coaches copy of the season review. */
+const PS_AREAS = [['skill','Skill development'],['mind','Performance mindset'],['phys','Physical performance']];
+const PS_PREFACE = 'Think about the whole program and each phase of it. For every question, try to give an example from skill development, performance mindset and physical performance.';
 const PS_SECTIONS = [
-  {id:'well', title:'What I have done well', qs:[['what','What do you think you have done well this season, on and off the field?'],['why','Why do you think it worked?'],['how','How did you make it happen? What did you do?']]},
-  {id:'dev', title:'Where I have developed', qs:[['what','Where do you think you have developed most this season?'],['why','Why do you think that area has grown?'],['how','How did you notice it? What has changed?']]},
-  {id:'gap', title:'Where I can still develop', qs:[['what','Where do you see the biggest opportunity to improve?'],['why','Why does it matter for the player you want to be?'],['how','How could you develop it? What will you do, and what help do you need?']]},
-  {id:'pressure', title:'Under pressure', qs:[['q','Think of a time this season you felt under pressure. What happened, and how did you handle it?']]},
-  {id:'next', title:'My next step', qs:[['q','What do you want next (including a Bulls or Heat pathway), and what do you need to get there?']]}
+  {id:'well', title:'What I have done well', qs:[['q','What do you think you did well across the program, and why?']]},
+  {id:'dev', title:'Where I have developed', qs:[['q','Where do you think you have developed, and how did that happen?']]},
+  {id:'gap', title:'Where I see gaps now', qs:[['q','Looking back now, where do you see potential gaps?']]},
+  {id:'next', title:'How I keep developing', qs:[['q','How do you want to keep developing, whether that is building on your strengths or closing your gaps? What does that look like?']]}
 ];
 const PS_PROG = [['start','Start: what should the program bring in that we did not have?'],['stop','Stop: what did not work for you?'],['keep','Keep: what worked and should stay?'],['other','Anything else that would make the program better for the next group?']];
 function psAnswers(s, key){ return ((s.playerSelf||{})[key]||{}).a || {}; }
@@ -6583,9 +6593,10 @@ function playerPage(key){
     <div class="stat-row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">${stats.join('') || '<div class="muted">No figures yet.</div>'}</div></div>
   <div class="panel"><div class="panel-head"><div class="panel-title">Game by game</div></div>
     ${rows.length ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Round</th><th>Opponent</th><th>Batting</th><th>Bowling</th><th>A4 page</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td><td>${r.pages?`<button class="ghost-btn" onclick="openGamePlayerDoc('${r.g.id}','${kk}')">Open</button>`:'<span class="muted" style="font-size:12px;">No ball-by-ball yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">No games yet.</div>'}</div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Send the questions before the Teams call, then enter a summary of their answers after the discussion.</div></div>
+    <p class="muted" style="font-size:13px;margin:6px 0 0;">${esc(PS_PREFACE)}</p>
+    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)+`<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;"><span class="muted">Came up:</span>${PS_AREAS.map(([ak,al])=>`<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;"><input type="checkbox" ${a['tick_'+sec.id+'_'+ak]?'checked':''} onchange="setPSelf('${kk}','tick_${sec.id}_${ak}',this.checked?'1':'')">${esc(al)}</label>`).join('')}</div>`).join('')}`).join('')}</div>
   ${playerDataReview(key)}
-  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Give the player the interview questions before the meeting, then type or paste their answers here.</div></div>
-    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)).join('')}`).join('')}</div>
   <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
     ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`;
 }
@@ -6622,14 +6633,18 @@ function playerSeasonDocPages(key, mode){
   const revH = r=>`<div class="sd-box" style="margin-top:8px;"><div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:800;margin:2px 0 3px;"><span>${esc(gameTitle(r.g))} · ${r.l}</span><span style="color:#6E1B3C;">${esc(r.fig)}</span></div><div style="font-size:10.5px;line-height:1.45;">${para(r.txt)}</div></div>`;
   const answered = PS_SECTIONS.some(x=>x.qs.some(([k])=>(a[x.id+'_'+k]||'').trim()));
   const pages = [];
+  const ansH = x=>x.qs.filter(([k])=>(a[x.id+'_'+k]||'').trim()).map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:6px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div class="sd-words" style="min-height:0;margin-top:2px;font-size:10.5px;">${para(a[x.id+'_'+k].trim())}</div>`).join('');
+  const covered = x=>PS_AREAS.filter(([ak])=>a['tick_'+x.id+'_'+ak]).map(([,l])=>l).join(', ');
   if(sheet){
-    pages.push(sdPage(title, kind, meta, `${stripH}${gtab}<p class="sd-note">Please answer in your own words before your interview. There are no right answers. We want to hear how you see your season.</p>`+PS_SECTIONS.slice(0,1).map(sec).join('')));
+    const pre = `<p class="sd-note" style="font-size:10.5px;color:#1B1F1C;">Please think about these before our Teams call. There are no right answers. We want to hear how you see your own development. ${esc(PS_PREFACE)}</p>`;
+    pages.push(sdPage(title, kind, meta, `${stripH}${gtab}${pre}`+PS_SECTIONS.slice(0,1).map(sec).join('')));
     pages.push(sdPage(title, kind, meta, PS_SECTIONS.slice(1).map(sec).join('')));
   } else {
-    pages.push(sdPage(title, kind, meta, `${stripH}${gtab}${coachH?`<h2 class="sd-h">Coach summary</h2>${coachH}`:''}`));
-    for(let i=0;i<revs.length;i+=5) pages.push(sdPage(title, kind, meta, `<h2 class="sd-h">Match reviews${revs.length>5?` (${Math.floor(i/5)+1})`:''}</h2>`+revs.slice(i,i+5).map(revH).join('')));
-    const ansH = x=>x.qs.filter(([k])=>(a[x.id+'_'+k]||'').trim()).map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:6px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div class="sd-words" style="min-height:0;margin-top:2px;font-size:10.5px;">${para(a[x.id+'_'+k].trim())}</div>`).join('');
-    pages.push(sdPage(title, kind, meta, `<h2 class="sd-h" style="margin-top:6px;">Player's own review (interview summary)</h2>`+(answered?PS_SECTIONS.map(x=>{ const h = ansH(x); return h?`<h3 style="margin:12px 18px 0;font-size:12px;color:#6E1B3C;text-transform:uppercase;letter-spacing:.05em;">${esc(x.title)}</h3>${h}`:''; }).join(''):'<p class="sd-note">The interview summary has not been entered yet. Add it on the player\'s page in the Players tab.</p>')));
+    const own = answered ? PS_SECTIONS.map(x=>{ const h = ansH(x); const cv = covered(x); return h?`<h3 style="margin:12px 18px 0;font-size:12px;color:#6E1B3C;text-transform:uppercase;letter-spacing:.05em;">${esc(x.title)}</h3>${h}${cv?`<p class="sd-note" style="margin-top:2px;">Came up: ${esc(cv)}</p>`:''}`:''; }).join('') : '<p class="sd-note">The interview summary has not been entered yet. Add it on the player\'s page in the Players tab.</p>';
+    pages.push(sdPage(title, kind, meta, `${stripH}${gtab}<h2 class="sd-h">Player's own review (summary of our discussion)</h2>${own}`));
+    const first = revs.slice(0,3), rest = revs.slice(3);
+    if(coachH || first.length) pages.push(sdPage(title, kind, meta, `${coachH?`<h2 class="sd-h">Coach summary</h2>${coachH}`:''}${first.length?`<h2 class="sd-h">Match reviews</h2>`+first.map(revH).join(''):''}`));
+    for(let i=0;i<rest.length;i+=5) pages.push(sdPage(title, kind, meta, `<h2 class="sd-h">Match reviews (continued)</h2>`+rest.slice(i,i+5).map(revH).join('')));
   }
   if(sheet) pages.push(sdPage(title, 'SEASON REVIEW · THE PROGRAM', meta, `<h2 class="sd-h">Your view of the program</h2><p class="sd-note">The program develops players on and off the field, prepares them for a Bulls or Heat environment, and exposes them to pressure while helping them work through it. Your answers help us improve it for the next group and are shared without your name.</p>${PS_PROG.map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:10px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div style="margin:0 18px;">${ans('prog_'+k).replace('min-height:13mm','min-height:28mm')}</div>`).join('')}`));
   return pages;
