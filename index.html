@@ -60,7 +60,7 @@
   .snap-role{font-size:14.5px;color:rgba(244,241,232,0.72);margin-top:6px;}
   .snap-role a{color:var(--gold);font-weight:600;text-decoration:none;}
   .snap-role a:hover{text-decoration:underline;}
-  details.acc>summary::-webkit-details-marker{display:none} details.acc[open]>summary span:last-child{transform:rotate(90deg);display:inline-block}
+  details.acc>summary::-webkit-details-marker{display:none} details.acc .panel{border:0;box-shadow:none;background:transparent;padding:0;margin:0 0 12px} details.acc .panel-head{margin-top:0} details.acc[open]>summary span:last-child{transform:rotate(90deg);display:inline-block}
   .snap-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px;}
   @media (max-width:720px){.snap-grid{grid-template-columns:repeat(2,1fr);} .hero{padding:18px 18px 22px;} .snap-name{font-size:28px;}}
   .snap-card{background:rgba(244,241,232,0.07);border:1px solid rgba(244,241,232,0.14);border-radius:14px;padding:14px 15px;}
@@ -1254,7 +1254,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v132';
+const APP_BUILD = 'v133';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -2171,7 +2171,7 @@ function matchCard(g){
     ${meta?`<div class="mc-meta">${esc(meta)}</div>`:''}
     ${(sc.q||sc.o)?`<div class="mc-scores"><div><span>QLD</span>${esc(sc.q||'–')}</div><div><span>${esc(oppShort(g))}</span>${esc(sc.o||'–')}</div></div>`:''}
     ${(()=>{ const t=sessResultTally([g]); return (t.won+t.even+t.lost)?`<div class="tally-wrap" style="margin-top:6px"><span class="tally won">Won ${t.won}</span><span class="tally even">Even ${t.even}</span><span class="tally lost">Lost ${t.lost}</span></div>`:''; })()}
-    <div class="mc-foot"><span>${plural(nb,'batting review')}</span><span>${plural(nw,'bowling review')}</span>${w?`<span>${esc(L('tab.wtp'))} ${f1(w)}</span>`:''}</div>
+    ${(nb||nw||w)?`<div class="mc-foot">${nb?`<span>${plural(nb,'batting review')}</span>`:''}${nw?`<span>${plural(nw,'bowling review')}</span>`:''}${w?`<span>${esc(L('tab.wtp'))} ${f1(w)}</span>`:''}</div>`:''}
   </button>`;
 }
 
@@ -6164,7 +6164,7 @@ function renderSeasonReview(){
   const s = SV(), r = seasonRecordCounts(s);
   const tabs = isPro() ? [['trends','Team']] : [['trends','Team'],['players','Players'],['report','Season report']];
   if(!tabs.some(x=>x[0]===view.stab)) view.stab = 'trends';
-  const plist = playersList(s), pDone = plist.filter(p=>psDone(S(),p.key)>0).length;
+  const plist = playersList(s);
   let body;
   if(view.stab==='players') body = view.pl ? playerPage(view.pl) : playersTab(s);
   else if(view.stab==='report') body = seasonReportTab(S());
@@ -6179,7 +6179,7 @@ function renderSeasonReview(){
         <div class="snap-card"><div class="snap-label">${LE('stat.played')}</div><div class="snap-value">${r.played}</div></div>
         <div class="snap-card"><div class="snap-label">Won, lost, drawn</div><div class="snap-value">${r.Win}–${r.Loss}–${r.Draw+r.Tie}</div></div>
         <div class="snap-card"><div class="snap-label">Players</div><div class="snap-value">${plist.length}</div></div>
-        ${isYouth()?`<div class="snap-card"><div class="snap-label">Player reviews started</div><div class="snap-value">${pDone}<span style="font-size:.55em;opacity:.7;"> of ${plist.length}</span></div></div>`:''}
+        <div class="snap-card"><div class="snap-label">Runs scored</div><div class="snap-value">${sdRows(SV()).reduce((a,r)=>a+r.qr,0)}</div></div>
       </div>
     </div>
   </header>
@@ -6220,9 +6220,15 @@ function trendsTab(s){
   const rated = games.filter(g=>gameWtpAvg(g)>0);
   const latest = rated[rated.length-1];
   const box = (v,l)=>`<div class="stat-box"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`;
+  const hasRated = rated.length;
   return `
   ${seasonSessionPanel(s)}
   <div class="two-col">
+    <div class="panel"><div class="panel-head"><div class="panel-title">Team batting KPIs</div></div><div class="kt-row team">${kpiTiles(kpiVals('bat', teamSums(s.games,'bat',0)))}</div></div>
+    <div class="panel"><div class="panel-head"><div class="panel-title">Team bowling KPIs</div></div><div class="kt-row team">${kpiTiles(kpiVals('bowl', teamSums(s.games,'bowl',0)))}</div></div>
+  </div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">More detail</div><div class="muted" style="font-size:13px;">Everything is here. Tap a row to open it.</div></div>
+    ${accHtml('Way to Play', hasRated?`${rated.length} rated`:'', `  <div class="two-col">
     <div class="panel">
       <div class="panel-head"><div class="panel-title">${LE('sr.profile')}</div></div>
       ${rated.length ? `<div class="chart-wrap">${radarSVG(WTP_KEYS.map(k=>wtp[k].avg), latest?WTP_KEYS.map(k=>latest.wtp[k].rating):null)}</div>
@@ -6239,15 +6245,13 @@ function trendsTab(s){
     ${rated.length ? `<div class="chart-wrap">${trendSVG(rated)}</div><div class="legend">${WTP_KEYS.map((k,i)=>`<span><i style="background:${WTP_COLORS[i]}"></i>${esc(wtpLabel(k))} (${wtp[k].n?f1(wtp[k].avg):'–'})</span>`).join('')}</div>` : `<div class="muted">No ratings yet.</div>`}
   </div>
 
-  <div class="two-col">
-    <div class="panel"><div class="panel-head"><div class="panel-title">Team batting KPIs</div></div><div class="kt-row team">${kpiTiles(kpiVals('bat', teamSums(s.games,'bat',0)))}</div></div>
-    <div class="panel"><div class="panel-head"><div class="panel-title">Team bowling KPIs</div></div><div class="kt-row team">${kpiTiles(kpiVals('bowl', teamSums(s.games,'bowl',0)))}</div></div>
-  </div>
-  ${fldScHtml(s.games, 'Fielding from the scorecards, season')}
+`)}
+    ${accHtml('Fielding', '', `  ${fldScHtml(s.games, 'Fielding from the scorecards, season')}
   ${(()=>{ const ft = fieldingTotals(s.games); if(!fieldingHasData(ft)) return '';
     return `<div class="panel"><div class="panel-head"><div class="panel-title">${LE('tab.fielding')}</div></div>
       <div class="stat-strip">${box(catchPct(ft.taken, ft.dropped), `Catches taken (${ft.taken} of ${ft.taken+ft.dropped})`)}${box(ft.ro,'Run outs')}${box(ft.dh,'Direct hits')}${box(ft.bs,'Boundary saves')}</div></div>`; })()}
-  <div class="two-col">
+`)}
+    ${accHtml('Batting: partnerships and milestones', '', `  <div class="two-col">
     <div class="panel">
       <div class="panel-head"><div class="panel-title">${LE('bat.partnerships')}</div></div>
       <div class="stat-strip">${box(parts.fifty,'50 run stands')}${box(parts.hundred,'100 run stands')}${box(parts.oneFifty,'150+ stands')}</div>
@@ -6257,7 +6261,8 @@ function trendsTab(s){
       <div class="stat-strip">${batMs.map(m=>box(m.count,m.type)).join('')||'<div class="muted">No milestone options.</div>'}</div>
     </div>
   </div>
-  <div class="two-col">
+`)}
+    ${accHtml('Bowling: summary and milestones', '', `  <div class="two-col">
     <div class="panel">
       <div class="panel-head"><div class="panel-title">${LE('bowl.summary')}</div></div>
       <div class="stat-strip">${box(tb.wkts,'Wickets taken')}${tb.metrics.map(m=>box(m.total,m.label)).join('')}</div>
@@ -6267,6 +6272,7 @@ function trendsTab(s){
       <div class="muted" style="font-size:12.5px;margin:-4px 0 10px;">${BOWL_MS_SEASON_NOTE}</div>
       <div class="stat-strip">${bowlMs.map(m=>box(m.count,m.type)).join('')||'<div class="muted">No milestone options.</div>'}</div>
     </div>
+  </div>`)}
   </div>`;
 }
 function seasonReportTab(s){
@@ -6421,7 +6427,7 @@ function ctxId(pil, area, c){ return pil+'_'+area.toLowerCase().replace(/[^a-z]+
 function ctxGet(id){ return (((S().coachCtx)||{})[id]||'').trim(); }
 function setCtx(id, val){ const s = S(); s.coachCtx = s.coachCtx || {}; s.coachCtx[id] = val; touchSeason(s); live(); }
 const ACC_SUM = 'cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 2px;font-weight:800;color:var(--maroon,#6E1B3C);border-top:1px solid #E6E1D4;list-style:none;';
-function accHtml(title, count, inner){ return `<details class="acc"><summary style="${ACC_SUM}"><span>${esc(title)}</span><span class="muted" style="font-weight:600;font-size:12.5px;">${count?esc(count)+' ':''}›</span></summary><div style="padding:0 2px 14px;">${inner}</div></details>`; }
+function accHtml(title, count, inner, open){ return `<details class="acc"${open?' open':''}><summary style="${ACC_SUM}"><span>${esc(title)}</span><span class="muted" style="font-weight:600;font-size:12.5px;">${count?esc(count)+' ':''}›</span></summary><div style="padding:0 2px 14px;">${inner}</div></details>`; }
 function coachCtxDetails(){
   const s = S(), v = id=>esc(((s.coachCtx||{})[id])||'');
   const pillars = CTX_PILLARS.map(([pil,title,areas])=>{
@@ -6758,12 +6764,12 @@ function playerPage(key){
     <div class="stat-row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">${stats.join('') || '<div class="muted">No figures yet.</div>'}</div></div>
   <div class="panel"><div class="panel-head"><div class="panel-title">Game by game</div></div>
     ${rows.length ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Round</th><th>Opponent</th><th>Batting</th><th>Bowling</th><th>A4 page</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td><td>${r.pages?`<button class="ghost-btn" onclick="openGamePlayerDoc('${r.g.id}','${kk}')">Open</button>`:'<span class="muted" style="font-size:12px;">No ball-by-ball yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">No games yet.</div>'}</div>
-  ${isYouth()?`  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Send the questions before the Teams call, then enter a summary of their answers after the discussion.</div></div>
+  ${isYouth()?accHtml("Player's own review", psDone(S(),key)?`${PS_SECTIONS.filter(x=>(a[x.id+'_q']||'').trim()).length} of ${PS_SECTIONS.length}`:'', `  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Send the questions before the Teams call, then enter a summary of their answers after the discussion.</div></div>
     <p class="muted" style="font-size:13px;margin:6px 0 0;">${esc(PS_PREFACE)}</p>
-    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)+`<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;"><span class="muted">Came up:</span>${PS_AREAS.map(([ak,al])=>`<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;"><input type="checkbox" ${a['tick_'+sec.id+'_'+ak]?'checked':''} onchange="setPSelf('${kk}','tick_${sec.id}_${ak}',this.checked?'1':'')">${esc(al)}</label>`).join('')}</div>`).join('')}`).join('')}</div>`:''}
-  ${playerDataReview(key)}
-  ${isYouth()?`  <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
-    ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`:''}`;
+    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)+`<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;"><span class="muted">Came up:</span>${PS_AREAS.map(([ak,al])=>`<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;"><input type="checkbox" ${a['tick_'+sec.id+'_'+ak]?'checked':''} onchange="setPSelf('${kk}','tick_${sec.id}_${ak}',this.checked?'1':'')">${esc(al)}</label>`).join('')}</div>`).join('')}`).join('')}</div>`):''}
+  ${accHtml(isXI()?'Coach comments on the season':'Coach review', '', playerDataReview(key), isXI())}
+  ${isYouth()?accHtml("The player's view of the program", PS_PROG.filter(([k])=>(a['prog_'+k]||'').trim()).length?`${PS_PROG.filter(([k])=>(a['prog_'+k]||'').trim()).length} of ${PS_PROG.length}`:'', `  <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
+    ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`):''}`;
 }
 function playerDataReview(key){
   const s = SV(), p = playersList(s).find(x=>x.key===key); if(!p) return '';
