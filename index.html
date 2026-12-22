@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v130';
+const APP_BUILD = 'v131';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6289,6 +6289,7 @@ function seasonReportTab(s){
     <div class="panel"><div class="panel-head"><div class="panel-title">${LE('sr.reflections')}</div></div>
       <textarea class="xl" oninput="setS('coachReflections',this.value)">${esc(s.coachReflections)}</textarea></div>
   </div>
+  ${purposePanel()}
   ${coachCtxPanel()}
   ${prev ? `<div class="sd-frame" style="margin-top:12px;">${prev}</div>` : ''}`;
 }
@@ -6519,7 +6520,27 @@ const PURPOSE_XI = {
     ['An opportunity to perform under pressure, in games, against a higher level',''],
     ['An opportunity to develop our next identified group of players for the Bulls and Heat',''],
     ['Close the gap between Premier Cricket and first-class cricket','']]};
-function programPurpose(){ return isXI() ? PURPOSE_XI : PURPOSE_YOUTH; }
+function purposeDefault(){ return isXI() ? PURPOSE_XI : PURPOSE_YOUTH; }
+function programPurpose(){
+  const s = S(), d = purposeDefault(), e = s && s.purpose;
+  if(!e) return d;
+  return {purpose:(e.purpose||'').trim()||d.purpose, focus:(e.focus||[]).filter(f=>f&&(f[0]||'').trim()).map(f=>[f[0].trim(),(f[1]||'').trim()])};
+}
+function purposeSlots(){ const f = programPurpose().focus.slice(); while(f.length<4) f.push(['','']); return f.slice(0,4); }
+function setPurpose(kind, i, j, val){
+  const s = S(), cur = programPurpose();
+  s.purpose = s.purpose || {purpose:cur.purpose, focus:cur.focus.map(x=>x.slice())};
+  if(kind==='p') s.purpose.purpose = val; else { s.purpose.focus = s.purpose.focus || []; while(s.purpose.focus.length<=i) s.purpose.focus.push(['','']); s.purpose.focus[i][j] = val; }
+  touchSeason(s); live();
+}
+function resetPurpose(){ const s = S(); delete s.purpose; touchSeason(s); render(); }
+function purposePanel(){
+  const p = programPurpose(), slots = purposeSlots();
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">Purpose and focus</div><div class="muted" style="font-size:13px;">Printed at the top of the Coaches copy, the staff sheet and the player questions. Edit the wording here.</div></div>
+  <label class="field-label" style="display:block;margin-top:8px;">Purpose</label><textarea class="xl" style="min-height:56px;" oninput="setPurpose('p',0,0,this.value)">${esc(p.purpose)}</textarea>
+  ${slots.map((f,i)=>`<label class="field-label" style="display:block;margin-top:10px;">Focus ${i+1}${i>=3?' (optional)':''}</label><input type="text" style="width:100%;padding:9px 10px;border:1px solid #D9D3C4;border-radius:8px;font:inherit;" value="${esc(f[0])}" oninput="setPurpose('f',${i},0,this.value)"><textarea class="xl" style="min-height:44px;margin-top:6px;" placeholder="Optional explanation" oninput="setPurpose('f',${i},1,this.value)">${esc(f[1])}</textarea>`).join('')}
+  <div style="margin-top:10px;"><button class="ghost-btn" onclick="resetPurpose()">Reset to the original wording</button></div></div>`;
+}
 function purposeDocHtml(){
   return `<h2 class="sd-h">Our purpose and focus</h2><div class="sd-box" style="border-left:4px solid #E0A23E;"><p style="margin:4px 0 6px;font-size:11px;font-weight:800;color:#6E1B3C;">${esc(programPurpose().purpose)}</p><ol style="margin:0;padding-left:20px;font-size:10px;line-height:1.45;">${programPurpose().focus.map(([a,b])=>`<li style="margin-bottom:3px;"><b>${esc(a)}${b?'.':''}</b> ${esc(b)}</li>`).join('')}</ol></div>`;
 }
