@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v121';
+const APP_BUILD = 'v122';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1867,7 +1867,7 @@ function openMatch(id, tab){ DT_SEL = {}; SC_SEL = {}; view = resetView('match')
   { const g2 = (S()&&S().games||[]).find(x=>x.id===id); if(g2){ try{ if(anDeclare(g2)) touchGame(g2); }catch(e){ console.warn(e); } } }   // declarations, read from the analyst's innings   // the same person under two spellings becomes one
   { const g0 = (S()&&S().games||[]).find(x=>x.id===id); if(g0 && (g0.bbb || g0.analyst)){ try{ if(g0.analyst) anRepairNotes(g0.analyst); const a = (g0.analyst ? anDedupeSolo(g0) : false) | bbbRefile(g0); if(autoDismissals(g0) || a) touchGame(g0); }catch(e){} } } view.tab=tab||'summary'; openPlayers.clear(); render(); window.scrollTo(0,0); }
 function setTab(t){ view.tab = t; view.addingMetric=false; render(); }
-function setSTab(t){ view.stab = t; view.player = null; render(); }
+function setSTab(t){ view.stab = t; view.player = null; view.pl = null; render(); }
 function openPlayer(disc, key){ view.stab = disc; view.player = key; render(); window.scrollTo(0,0); }
 async function switchSeason(id){
   db.activeSeasonId = id; db.programSeason = db.programSeason||{}; db.programSeason[P()] = id; view = resetView('dashboard'); view.stab='trends';
@@ -6162,10 +6162,11 @@ function fmtFilterBar(s){
 function renderSeasonReview(){
   const s = SV(), r = seasonRecordCounts(s);
   const bat = battingSeason(s), bowl = bowlingSeason(s);
-  const tabs = [['trends',L('sr.trends')],['bat',L('sr.bat'),bat.length],['bowl',L('sr.bowl'),bowl.length],['report',L('sr.report')]];
+  const tabs = [['trends',L('sr.trends')],['bat',L('sr.bat'),bat.length],['bowl',L('sr.bowl'),bowl.length],['players','Players',playersList(s).length],['report',L('sr.report')]];
   let body;
   if(view.stab==='bat') body = view.player ? playerDetail('bat', view.player) : playerTable('bat', bat, s);
   else if(view.stab==='bowl') body = view.player ? playerDetail('bowl', view.player) : playerTable('bowl', bowl, s);
+  else if(view.stab==='players') body = view.pl ? playerPage(view.pl) : playersTab(s);
   else if(view.stab==='report') body = seasonReportTab(S());
   else body = trendsTab(s);
   return `
@@ -6526,7 +6527,8 @@ function seasonDocPages(s){
   const fld = rows.map(r=>{ const t = fieldingTotals([r.g]); return `<tr><td>R${esc(r.round)}</td><td>${esc(r.opp)}</td><td class="sd-ed" contenteditable="true">${t.n?t.taken:''}</td><td class="sd-ed" contenteditable="true">${t.n?t.dropped:''}</td><td class="sd-ed" contenteditable="true">${t.n&&r.g.fielding&&has(r.g.fielding.ro)?t.ro:''}</td><td class="sd-ed" contenteditable="true"></td></tr>`; }).join('');
   const P8 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · the pathway and fielding`, `<h2 class="sd-h">Across the three pillars</h2><ol class="sd-q">${QS.map(q=>`<li>${q}<div contenteditable="true"></div></li>`).join('')}</ol>
     <h2 class="sd-h">Fielding</h2><p class="sd-note" style="margin-top:0">Fielding is entered by the coaches. Figures shown are what was recorded in the app; correct them as needed.</p><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Rd</th><th>Opposition</th><th>Catches taken</th><th>Catches dropped</th><th>Run-outs</th><th>Coach notes</th></tr>${fld}</table></div>`);
-  return {title, summary:[P1], full:pages, coach:[P5,P7,P8]};
+  const P9 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · what the players said about the program`, `<h2 class="sd-h">From the players</h2>${psProgramFeedbackHtml(s)}`);
+  return {title, summary:[P1], full:pages, coach:[P5,P7,P8,P9]};
 }
 function openSeasonDoc(mode){
   const s = SV(); if(!s.games.length){ toast('Add a match first'); return; }
@@ -6542,6 +6544,107 @@ function seasonSummaryBlocks(s){
   const t = [...bat.slice(0,3).map(p=>`${p.name} ${p.runs} runs${p.avg!=null?` at ${f1(p.avg)}`:''}`), ...bowl.filter(p=>p.wkts>0).slice(0,3).map(p=>`${p.name} ${p.wkts} wickets${p.avg!=null?` at ${f1(p.avg)}`:''}`)];
   if(t.length) b.push({t:'h', text:'Standouts'}, {t:'p', text:t.join('. ')+'.'});
   return b;
+}
+
+/* ============================= PLAYERS (season review) =============================
+   One page per player: the season's data, the A4 page for each game, and the player's own review (what they have done
+   well, where they have developed, where they can still develop, each as what / why / how) plus their feedback on the program.
+   The coach types or pastes the player's answers here; the program feedback flows into the Coaches copy of the season review. */
+const PS_SECTIONS = [
+  {id:'well', title:'What I have done well', qs:[['what','What do you think you have done well this season, on and off the field?'],['why','Why do you think it worked?'],['how','How did you make it happen? What did you do?']]},
+  {id:'dev', title:'Where I have developed', qs:[['what','Where do you think you have developed most this season?'],['why','Why do you think that area has grown?'],['how','How did you notice it? What has changed?']]},
+  {id:'gap', title:'Where I can still develop', qs:[['what','Where do you see the biggest opportunity to improve?'],['why','Why does it matter for the player you want to be?'],['how','How could you develop it? What will you do, and what help do you need?']]},
+  {id:'pressure', title:'Under pressure', qs:[['q','Think of a time this season you felt under pressure. What happened, and how did you handle it?']]},
+  {id:'next', title:'My next step', qs:[['q','What do you want next (including a Bulls or Heat pathway), and what do you need to get there?']]}
+];
+const PS_PROG = [['start','Start: what should the program bring in that we did not have?'],['stop','Stop: what did not work for you?'],['keep','Keep: what worked and should stay?'],['other','Anything else that would make the program better for the next group?']];
+function psAnswers(s, key){ return ((s.playerSelf||{})[key]||{}).a || {}; }
+function psIds(){ return [...PS_SECTIONS.flatMap(x=>x.qs.map(q=>x.id+'_'+q[0])), ...PS_PROG.map(q=>'prog_'+q[0])]; }
+function setPSelf(key, id, val){ const s = S(); s.playerSelf = s.playerSelf || {}; const p = s.playerSelf[key] = s.playerSelf[key] || {a:{}}; p.a = p.a || {}; p.a[id] = val; touchSeason(s); }
+function playersList(s){
+  const m = new Map();
+  battingSeason(s).forEach(p=>m.set(p.key, {key:p.key, name:p.name, bat:p}));
+  bowlingSeason(s).forEach(p=>{ const x = m.get(p.key) || {key:p.key, name:p.name}; x.bowl = p; m.set(p.key, x); });
+  return [...m.values()].sort((a,b)=>a.name.localeCompare(b.name));
+}
+function psDone(s, key){ const a = psAnswers(s, key); const n = psIds().filter(id=>(a[id]||'').trim()).length; return n; }
+function psGameRows(s, key){
+  return sortedGames(s).map(g=>{
+    const b = g.batters.find(x=>pkey(x.name)===key && !isOppName(g,x.name)), w = g.bowlers.find(x=>pkey(x.name)===key && !isOppName(g,x.name));
+    if(!b && !w) return null;
+    const bl = b ? [['i1r','i1b','i1no'],['i2r','i2b','i2no']].filter(([r])=>has(b[r])).map(([r,bb,no])=>`${esc(b[r])}${b[no]?'*':''}${has(b[bb])?` (${esc(b[bb])})`:''}`).join(' & ') : '';
+    const wl = w ? [['i1o','i1m','i1r','i1w'],['i2o','i2m','i2r','i2w']].filter(([o])=>has(w[o])).map(([o,m,r,k])=>`${esc(w[o])}-${esc(w[m]||0)}-${esc(w[r])}-${esc(w[k])}`).join(' & ') : '';
+    if(!bl && !wl) return null;
+    const name = (b||w).name, pages = (()=>{ try{ return playerPages(g, name).length; }catch(e){ return 0; } })();
+    return {g, bl, wl, pages, name};
+  }).filter(Boolean);
+}
+function playersTab(s){
+  const list = playersList(s), total = psIds().length;
+  if(!list.length) return `<div class="empty-state"><div class="empty-title">No players yet</div><div class="muted">Players appear here once a match has batting or bowling figures.</div></div>`;
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">Players</div><div class="muted" style="font-size:13px;">Open a player for their season data, the A4 page for each game, and their own review.</div></div>
+    <div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th>Games</th><th>Batting</th><th>Bowling</th><th>Own review</th><th></th></tr></thead><tbody>
+    ${list.map(p=>{ const rows = psGameRows(s, p.key), n = psDone(s, p.key);
+      return `<tr style="cursor:pointer" onclick="openSeasonPlayer('${esc(p.key)}')"><td><b>${esc(p.name)}</b></td><td>${rows.length}</td>
+      <td>${p.bat&&p.bat.inns?`${p.bat.runs} runs${p.bat.avg!=null?` at ${f1(p.bat.avg)}`:''}`:'–'}</td><td>${p.bowl&&p.bowl.balls?`${p.bowl.wkts} wkts${p.bowl.avg!=null?` at ${f1(p.bowl.avg)}`:''}`:'–'}</td>
+      <td>${n?`${n} of ${total} answered`:'Not started'}</td><td>›</td></tr>`; }).join('')}
+    </tbody></table></div></div>`;
+}
+function openSeasonPlayer(key){ view.stab = 'players'; view.pl = key; render(); window.scrollTo(0,0); }
+function closeSeasonPlayer(){ view.pl = null; render(); window.scrollTo(0,0); }
+function openGamePlayerDoc(gid, key){
+  const g = S().games.find(x=>x.id===gid); if(!g) return; const name = ((g.batters.find(x=>pkey(x.name)===key)||g.bowlers.find(x=>pkey(x.name)===key)||{}).name)||'';
+  const pv = Object.assign({}, g, {_share:true, pr: g.shareCoach ? g.pr : {}});
+  const pages = playerPages(pv, name); if(!pages.length){ toast('No ball-by-ball data for this player in that game yet'); return; }
+  openDoc(docHtml(pages, `${name} ${gameTitle(g)}`));
+}
+function playerPage(key){
+  const s = SV(), p = playersList(s).find(x=>x.key===key); if(!p){ return `<div class="empty-state"><div class="empty-title">Player not found</div><button class="primary-btn" onclick="closeSeasonPlayer()">Back to players</button></div>`; }
+  const rows = psGameRows(s, key), a = psAnswers(S(), key), b = p.bat, w = p.bowl;
+  const box = (v,l)=>`<div class="stat-box"><div class="v">${v}</div><div class="l">${esc(l)}</div></div>`;
+  const stats = [];
+  if(b && b.inns) stats.push(box(b.inns,'Innings'), box(b.runs,'Runs'), box(b.avg!=null?f1(b.avg):'–','Average'), box(b.sr!=null?f1(b.sr):'–','Strike rate'), box(esc(b.hsText),'Highest'));
+  if(w && w.balls) stats.push(box(w.overs,'Overs'), box(w.wkts,'Wickets'), box(w.avg!=null?f1(w.avg):'–','Bowling avg'), box(w.econ!=null?f2(w.econ):'–','Economy'), box(esc(w.bestText),'Best'));
+  const ta = (id, label)=>`<label class="field-label" style="margin-top:10px;display:block;">${esc(label)}</label><textarea class="xl" style="min-height:70px;" oninput="setPSelf('${esc(key)}','${id}',this.value)">${esc(a[id]||'')}</textarea>`;
+  const kk = esc(key);
+  return `<div style="margin:0 0 12px;"><button class="ghost-btn" onclick="closeSeasonPlayer()">‹ All players</button></div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">${esc(p.name)}</div>
+    <div class="export-bar" style="margin:0;"><button class="primary-btn" onclick="openPlayerSeasonDoc('${kk}','review')">Player review (A4)</button><button class="ghost-btn" onclick="openPlayerSeasonDoc('${kk}','sheet')">Interview questions (A4)</button></div></div>
+    <div class="stat-row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">${stats.join('') || '<div class="muted">No figures yet.</div>'}</div></div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">Game by game</div></div>
+    ${rows.length ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Round</th><th>Opponent</th><th>Batting</th><th>Bowling</th><th>A4 page</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td><td>${r.pages?`<button class="ghost-btn" onclick="openGamePlayerDoc('${r.g.id}','${kk}')">Open</button>`:'<span class="muted" style="font-size:12px;">No ball-by-ball yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">No games yet.</div>'}</div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Give the player the interview questions before the meeting, then type or paste their answers here.</div></div>
+    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)).join('')}`).join('')}</div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
+    ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`;
+}
+function playerSeasonDocPages(key, mode){
+  const s = SV(), p = playersList(s).find(x=>x.key===key); if(!p) return [];
+  const rows = psGameRows(s, key), a = psAnswers(S(), key), b = p.bat, w = p.bowl, sheet = mode==='sheet';
+  const title = p.name, kind = sheet ? 'SEASON REVIEW · INTERVIEW QUESTIONS' : 'SEASON REVIEW · PLAYER REVIEW';
+  const meta = [progName(), `Season ${S().name}`, `${rows.length} ${rows.length===1?'game':'games'}`].join(' · ');
+  const strip = [];
+  if(b && b.inns) strip.push([b.runs,'Runs'], [b.avg!=null?f1(b.avg):'–','Average'], [b.sr!=null?f1(b.sr):'–','Strike rate'], [esc(b.hsText),'Highest']);
+  if(w && w.balls) strip.push([w.wkts,'Wickets'], [w.avg!=null?f1(w.avg):'–','Bowling average'], [w.econ!=null?f2(w.econ):'–','Economy'], [esc(w.bestText),'Best']);
+  const stripH = strip.length ? `<div class="d-strip">${strip.slice(0,8).map(([v,l])=>`<div><b>${v}</b><span>${l}</span></div>`).join('')}</div>` : '';
+  const gtab = rows.length ? `<h2 class="sd-h">Game by game</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Rd</th><th>Opponent</th><th>Batting</th><th>Bowling</th></tr>${rows.map(r=>`<tr><td>R${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td></tr>`).join('')}</table></div>` : '';
+  const ans = id=> sheet ? `<div class="sd-ed" contenteditable="true" style="border-bottom:1px solid #D9D3C4;min-height:13mm;margin:2px 0 6px;"></div>` : `<div class="sd-words" style="min-height:12mm;margin:2px 0 6px;font-size:10.5px;">${esc((a[id]||'').trim()) || '<span style="color:#8A918C;">Not answered</span>'}</div>`;
+  const sec = x=>`<h2 class="sd-h">${esc(x.title)}</h2>${x.qs.map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:6px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div style="margin:0 18px;">${ans(x.id+'_'+k)}</div>`).join('')}`;
+  const pages = [sdPage(title, kind, meta, `${stripH}${gtab}${sheet?'<p class="sd-note">Please answer in your own words before your interview. There are no right answers. We want to hear how you see your season.</p>':''}`+PS_SECTIONS.slice(0,1).map(sec).join(''))];
+  pages.push(sdPage(title, kind, meta, PS_SECTIONS.slice(1).map(sec).join('')));
+  if(sheet) pages.push(sdPage(title, 'SEASON REVIEW · THE PROGRAM', meta, `<h2 class="sd-h">Your view of the program</h2><p class="sd-note">The program develops players on and off the field, prepares them for a Bulls or Heat environment, and exposes them to pressure while helping them work through it. Your answers help us improve it for the next group and are shared without your name.</p>${PS_PROG.map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:10px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div style="margin:0 18px;">${ans('prog_'+k).replace('min-height:13mm','min-height:28mm')}</div>`).join('')}`));
+  return pages;
+}
+function openPlayerSeasonDoc(key, mode){
+  const pages = playerSeasonDocPages(key, mode); if(!pages.length) return;
+  const nm = (playersList(SV()).find(x=>x.key===key)||{}).name || 'Player';
+  try{ openDoc(docHtml(pages, `${nm} ${mode==='sheet'?'interview questions':'season review'}`, {filename:`${fileTag()}-${nm.replace(/[^\w]+/g,'-')}-${mode==='sheet'?'Interview':'Review'}.pdf`, css:SD_CSS})); }catch(e){ console.warn(e); toast('Could not build the page: '+((e&&e.message)||e)); }
+}
+function psProgramFeedbackHtml(s){
+  const list = playersList(s), by = {}; PS_PROG.forEach(([k])=>by[k]=[]);
+  let n = 0; list.forEach(p=>{ const a = psAnswers(S(), p.key); let any = false; PS_PROG.forEach(([k])=>{ const t = (a['prog_'+k]||'').trim(); if(t){ by[k].push(t); any = true; } }); if(any) n++; });
+  if(!n) return `<p class="sd-note" style="margin-top:6px;">No player feedback has been entered yet. Add it on each player's page in the Players tab.</p>`;
+  return `<p class="sd-note" style="margin-top:6px;">${n} of ${list.length} players gave feedback. Shown without names.</p>`+PS_PROG.map(([k,q])=>`<h3 style="margin:10px 18px 2px;font-size:11px;color:#6E1B3C;">${esc(q)}</h3>${by[k].length?`<ul class="sd-ul" style="font-size:10.5px;">${by[k].map(t=>`<li>${esc(t).replace(/\n/g,'<br>')}</li>`).join('')}</ul>`:'<p class="sd-note">–</p>'}`).join('');
 }
 
 /* ============================= CHARTS ============================= */
