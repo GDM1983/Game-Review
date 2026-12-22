@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v124';
+const APP_BUILD = 'v125';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6286,6 +6286,7 @@ function seasonReportTab(s){
     <div class="panel"><div class="panel-head"><div class="panel-title">${LE('sr.reflections')}</div></div>
       <textarea class="xl" oninput="setS('coachReflections',this.value)">${esc(s.coachReflections)}</textarea></div>
   </div>
+  ${coachCtxPanel()}
   ${prev ? `<div class="sd-frame" style="margin-top:12px;">${prev}</div>` : ''}`;
 }
 
@@ -6407,8 +6408,25 @@ function sdGameText(r){
 function sdPage(title, kind, meta, body){
   return `<section class="d-page"><header class="d-band"><div><div class="d-name">${esc(title)}</div><div class="d-kind">${esc(kind)}</div></div><div class="d-org">${esc((L('app.org')||'Queensland Cricket').toUpperCase())}</div></header><div class="d-meta">${esc(meta)}</div>${body}</section>`;
 }
-function sdPillar(title, data, branches, h){
-  const rows = branches.map(b=>`<tr><td class="l">${b}</td><td contenteditable="true" class="sd-ed"></td><td contenteditable="true" class="sd-ed"></td><td contenteditable="true" class="sd-ed"></td></tr>`).join('');
+const CTX_PILLARS = [
+  ['skill','1. Skill development',['Batting','Bowling','Fielding (coach assessed)']],
+  ['mind','2. Performance mindset',['Performing under pressure','Routines and preparation','Responding to setbacks']],
+  ['phys','3. Physical performance',['Strength and fitness','Load and recovery','Availability and injuries']]];
+const CTX_QS = ['What did we do well across the program, and what do the numbers not show?','Where are our biggest gaps, as a team and as individual players?','Which players are closest to a Bulls or Heat environment, and what is the next thing each one needs to learn?','If we change one thing next season, what will make the biggest difference?'];
+const CTX_COLS = [['s','Start: bring in what we did not have'],['p','Stop: what did not work'],['k','Keep: what worked']];
+function ctxId(pil, area, c){ return pil+'_'+area.toLowerCase().replace(/[^a-z]+/g,'')+'_'+c; }
+function ctxGet(id){ return (((S().coachCtx)||{})[id]||'').trim(); }
+function setCtx(id, val){ const s = S(); s.coachCtx = s.coachCtx || {}; s.coachCtx[id] = val; touchSeason(s); live(); }
+function coachCtxPanel(){
+  const s = S(), v = id=>esc(((s.coachCtx||{})[id])||'');
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">Coaches' review of the program</div><div class="muted" style="font-size:13px;">Start, stop and keep for each area, and the four guiding questions. This is saved here and appears on the Coaches copy only.</div></div>
+  ${CTX_PILLARS.map(([pil,title,areas])=>`<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:var(--maroon,#6E1B3C);padding:6px 0;">${esc(title)}</summary>
+    ${areas.map(a=>`<div style="margin:8px 0 2px;font-weight:700;font-size:13px;">${esc(a)}</div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">${CTX_COLS.map(([c,l])=>`<div><div class="muted" style="font-size:11.5px;">${esc(l)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('${ctxId(pil,a,c)}',this.value)">${v(ctxId(pil,a,c))}</textarea></div>`).join('')}</div>`).join('')}</details>`).join('')}
+  <details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:var(--maroon,#6E1B3C);padding:6px 0;">Across the program: guiding questions</summary>
+    ${CTX_QS.map((q,i)=>`<div style="margin:8px 0 2px;font-size:13px;font-weight:700;">${esc(q)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('q${i}',this.value)">${v('q'+i)}</textarea>`).join('')}</details></div>`;
+}
+function sdPillar(title, data, branches, h, pil){
+  const rows = branches.map(b=>`<tr><td class="l">${b}</td>${CTX_COLS.map(([c])=>`<td contenteditable="true" class="sd-ed">${esc(ctxGet(ctxId(pil,b,c))).replace(/\n/g,'<br>')}</td>`).join('')}</tr>`).join('');
   return `<h2 class="sd-pil">${title}</h2><p class="sd-pd"><b>From the data:</b> ${data}</p><table class="sd-ssk" style="--rh:${h}mm"><tr><th class="a">Focus</th><th class="st">Start: bring in what we did not have</th><th class="sp">Stop: what did not work</th><th class="k">Keep: what worked</th></tr>${rows}</table>`;
 }
 function seasonDocPages(s){
@@ -6471,14 +6489,16 @@ function seasonDocPages(s){
   const words = t=>`<div class="sd-words">${esc((t||'').trim())}</div>`;
   const P5 = sdPage(title, 'SEASON REVIEW · COACHES', meta2, `<h2 class="sd-h">Season summary</h2>${words(s.seasonSummary)}<h2 class="sd-h">Coach reflections</h2>${words(s.coachReflections)}
     ${wtpRows.length?`<h2 class="sd-h">Average match ratings</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Category</th><th>Average</th><th>Matches rated</th></tr>${wtpRows.map(k=>`<tr><td>${esc(wtpLabel(k))}</td><td>${f1(wtp[k].avg)} / 5</td><td>${wtp[k].n}</td></tr>`).join('')}</table></div>`:''}
-    ${sdPillar('1. Skill development', esc(skillData), ['Batting','Bowling','Fielding (coach assessed)'], wtpRows.length?26:34)}`);
-  const P7 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · start is what we should bring in that we did not have, stop is what did not work, and keep is what worked and stays`, sdPillar('2. Performance mindset', esc(mindData), ['Performing under pressure','Routines and preparation','Responding to setbacks'], 30) + sdPillar('3. Physical performance', 'Physical measures are not in the match data, so this section is coach assessed.', ['Strength and fitness','Load and recovery','Availability and injuries'], 30));
-  const QS = ['What did we do well across the program, and what do the numbers not show?','Where are our biggest gaps, as a team and as individual players?','Which players are closest to a Bulls or Heat environment, and what is the next thing each one needs to learn?','If we change one thing next season, what will make the biggest difference?'];
+    ${sdPillar('1. Skill development', esc(skillData), ['Batting','Bowling','Fielding (coach assessed)'], wtpRows.length?26:34, 'skill')}`);
+  const P7 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · start is what we should bring in that we did not have, stop is what did not work, and keep is what worked and stays`, sdPillar('2. Performance mindset', esc(mindData), ['Performing under pressure','Routines and preparation','Responding to setbacks'], 30, 'mind') + sdPillar('3. Physical performance', 'Physical measures are not in the match data, so this section is coach assessed.', ['Strength and fitness','Load and recovery','Availability and injuries'], 30, 'phys'));
+  const QS = CTX_QS;
   const fld = rows.map(r=>{ const t = fieldingTotals([r.g]); return `<tr><td>R${esc(r.round)}</td><td>${esc(r.opp)}</td><td class="sd-ed" contenteditable="true">${t.n?t.taken:''}</td><td class="sd-ed" contenteditable="true">${t.n?t.dropped:''}</td><td class="sd-ed" contenteditable="true">${t.n&&r.g.fielding&&has(r.g.fielding.ro)?t.ro:''}</td><td class="sd-ed" contenteditable="true"></td></tr>`; }).join('');
-  const P8 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · the pathway and fielding`, `<h2 class="sd-h">Across the three pillars</h2><ol class="sd-q">${QS.map(q=>`<li>${q}<div contenteditable="true"></div></li>`).join('')}</ol>
+  const P8 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · the pathway and fielding`, `<h2 class="sd-h">Across the three pillars</h2><ol class="sd-q">${QS.map((q,i)=>`<li>${q}<div contenteditable="true">${esc(ctxGet('q'+i)).replace(/\n/g,'<br>')}</div></li>`).join('')}</ol>
     <h2 class="sd-h">Fielding</h2><p class="sd-note" style="margin-top:0">Fielding is entered by the coaches. Figures shown are what was recorded in the app; correct them as needed.</p><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Rd</th><th>Opposition</th><th>Catches taken</th><th>Catches dropped</th><th>Run-outs</th><th>Coach notes</th></tr>${fld}</table></div>`);
   const P9 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · what the players said about the program`, `<h2 class="sd-h">From the players</h2>${psProgramFeedbackHtml(s)}`);
-  return {title, summary:[P1], full:pages, coach:[P5,P7,P8,P9]};
+  const plist = playersList(s).map(p=>({p, n:(S().playerNotes||{})[p.key]||{}}));
+  const PP = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · our coach review of each player`, `<h2 class="sd-h">Players</h2>${plist.length?`<div class="sd-box sd-tight"><table class="sd-t"><tr><th style="width:30mm">Player</th><th>Batting</th><th>Bowling</th><th style="width:22mm">Interview</th></tr>${plist.map(({p,n})=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc((n.bat||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${esc((n.bowl||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${psDone(S(),p.key)?'Done':'–'}</td></tr>`).join('')}</table></div><p class="sd-note">Written on each player's page in the Players tab.</p>`:'<p class="sd-note">No players yet.</p>'}`);
+  return {title, summary:[P1], full:pages, coach:[P5,P7,P8,PP,P9]};
 }
 function openSeasonDoc(mode){
   const s = SV(); if(!s.games.length){ toast('Add a match first'); return; }
