@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v129';
+const APP_BUILD = 'v130';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6161,7 +6161,7 @@ function fmtFilterBar(s){
 
 function renderSeasonReview(){
   const s = SV(), r = seasonRecordCounts(s);
-  const tabs = [['trends','Team'],['players','Players'],['report','Season report']];
+  const tabs = isPro() ? [['trends','Team']] : [['trends','Team'],['players','Players'],['report','Season report']];
   if(!tabs.some(x=>x[0]===view.stab)) view.stab = 'trends';
   const plist = playersList(s), pDone = plist.filter(p=>psDone(S(),p.key)>0).length;
   let body;
@@ -6178,11 +6178,11 @@ function renderSeasonReview(){
         <div class="snap-card"><div class="snap-label">${LE('stat.played')}</div><div class="snap-value">${r.played}</div></div>
         <div class="snap-card"><div class="snap-label">Won, lost, drawn</div><div class="snap-value">${r.Win}–${r.Loss}–${r.Draw+r.Tie}</div></div>
         <div class="snap-card"><div class="snap-label">Players</div><div class="snap-value">${plist.length}</div></div>
-        <div class="snap-card"><div class="snap-label">Player reviews started</div><div class="snap-value">${pDone}<span style="font-size:.55em;opacity:.7;"> of ${plist.length}</span></div></div>
+        ${isYouth()?`<div class="snap-card"><div class="snap-label">Player reviews started</div><div class="snap-value">${pDone}<span style="font-size:.55em;opacity:.7;"> of ${plist.length}</span></div></div>`:''}
       </div>
     </div>
   </header>
-  <div class="tabbar-wrap"><div class="tabbar" role="tablist">${tabs.map(([k,l,c])=>`<button class="tab ${view.stab===k?'active':''}" onclick="setSTab('${k}')">${esc(l)}${c?`<span class="count">${c}</span>`:''}</button>`).join('')}</div></div>
+  ${tabs.length<2?'':`<div class="tabbar-wrap"><div class="tabbar" role="tablist">${tabs.map(([k,l,c])=>`<button class="tab ${view.stab===k?'active':''}" onclick="setSTab('${k}')">${esc(l)}${c?`<span class="count">${c}</span>`:''}</button>`).join('')}</div></div>`}
   ${fmtFilterBar(S())}
   ${body}`;
 }
@@ -6279,7 +6279,7 @@ function seasonReportTab(s){
     <button class="ghost-btn" onclick="openSeasonDoc('coach')">Coaches copy</button>
     <button class="ghost-btn" onclick="openSeasonPack()">Full season pack (save)</button>
     <button class="ghost-btn" onclick="openStaffFill()">Staff sheet (fill-in file)</button>
-    <button class="ghost-btn" onclick="openPlayerFill()">Player questions (fill-in file)</button>
+    ${isYouth()?'<button class="ghost-btn" onclick="openPlayerFill()">Player questions (fill-in file)</button>':''}
     <button class="ghost-btn" onclick="copyReport(seasonSummaryBlocks(SV()))">Copy summary for email</button>
   </div>
   <div class="panel-note" style="margin:0 0 12px;color:var(--muted,#565F59);font-size:13px;">Built from the season's matches${(SV()!==S())?` (${esc(fmtShort(view.fmt))} only)`:''}. Choose a version, then Print or save PDF. Your own words below appear on the Coaches copy only.</div>
@@ -6415,7 +6415,10 @@ const CTX_PILLARS = [
   ['skill','1. Skill development',['Batting','Bowling','Fielding']],
   ['mind','2. Performance mindset',['Performing under pressure','Routines and preparation','Responding to setbacks']],
   ['phys','3. Physical performance',['Strength and fitness','Load and recovery','Availability and injuries']]];
-const CTX_PHASES = [['Pre-season','8 weeks'],['Leadership','5 weeks'],['Championship prep','8 weeks'],['Championship','the games']];
+const CTX_PHASES_YOUTH = [['Pre-season','8 weeks'],['Leadership','5 weeks'],['Championship prep','8 weeks'],['Championship','the games']];
+function isXI(){ return P()==='2xi'; }
+function isPro(){ return ['heat','bulls'].includes(P()); }
+function ctxPhases(){ return isYouth() ? CTX_PHASES_YOUTH : [['Season','whole program']]; }
 const CTX_QS = ['What did we do well across the program, and what do the numbers not show?','Where are our biggest gaps, as a team and as individual players?','Which players are closest to a Bulls or Heat environment, and what is the next thing each one needs to learn?','If we change one thing next season, what will make the biggest difference?'];
 const CTX_COLS = [['s','Start: bring in what we did not have'],['p','Stop: what did not work'],['k','Keep: what worked']];
 function ctxId(pil, area, c){ return pil+'_'+area.toLowerCase().replace(/[^a-z]+/g,'')+'_'+c; }
@@ -6423,14 +6426,14 @@ function ctxGet(id){ return (((S().coachCtx)||{})[id]||'').trim(); }
 function setCtx(id, val){ const s = S(); s.coachCtx = s.coachCtx || {}; s.coachCtx[id] = val; touchSeason(s); live(); }
 function coachCtxPanel(){
   const s = S(), v = id=>esc(((s.coachCtx||{})[id])||'');
-  return `<div class="panel"><div class="panel-head"><div class="panel-title">Coaches' review of the program</div><div class="muted" style="font-size:13px;">Start, stop and keep for each pillar, phase by phase, and the four guiding questions. This is saved here and appears on the Coaches copy only.</div></div>
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">Coaches' review of the program</div><div class="muted" style="font-size:13px;">Start, stop and keep for each pillar${isYouth()?', phase by phase':''}, and the four guiding questions. This is saved here and appears on the Coaches copy only.</div></div>
   ${CTX_PILLARS.map(([pil,title,areas])=>`<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:var(--maroon,#6E1B3C);padding:6px 0;">${esc(title)}</summary>
-    <div class="muted" style="font-size:12.5px;margin:4px 0 0;">Think about: ${esc(areas.join(', '))}</div>${CTX_PHASES.map(([a,wk])=>`<div style="margin:8px 0 2px;font-weight:700;font-size:13px;">${esc(a)} <span class="muted" style="font-weight:400;">(${esc(wk)})</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">${CTX_COLS.map(([c,l])=>`<div><div class="muted" style="font-size:11.5px;">${esc(l)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('${ctxId(pil,a,c)}',this.value)">${v(ctxId(pil,a,c))}</textarea></div>`).join('')}</div>`).join('')}</details>`).join('')}
+    <div class="muted" style="font-size:12.5px;margin:4px 0 0;">Think about: ${esc(areas.join(', '))}</div>${ctxPhases().map(([a,wk])=>`<div style="margin:8px 0 2px;font-weight:700;font-size:13px;">${esc(a)} <span class="muted" style="font-weight:400;">(${esc(wk)})</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">${CTX_COLS.map(([c,l])=>`<div><div class="muted" style="font-size:11.5px;">${esc(l)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('${ctxId(pil,a,c)}',this.value)">${v(ctxId(pil,a,c))}</textarea></div>`).join('')}</div>`).join('')}</details>`).join('')}
   <details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:var(--maroon,#6E1B3C);padding:6px 0;">Across the program: guiding questions</summary>
     ${CTX_QS.map((q,i)=>`<div style="margin:8px 0 2px;font-size:13px;font-weight:700;">${esc(q)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('q${i}',this.value)">${v('q'+i)}</textarea>`).join('')}</details></div>`;
 }
 function sdPillar(title, data, areas, h, pil, blank){
-  const rows = CTX_PHASES.map(([ph,wk])=>`<tr><td class="l"><b>${esc(ph)}</b><br><span style="font-weight:400;color:#565F59;">${esc(wk)}</span></td>${CTX_COLS.map(([c])=>`<td contenteditable="true" class="sd-ed">${blank?'':esc(ctxGet(ctxId(pil,ph,c))).replace(/\n/g,'<br>')}</td>`).join('')}</tr>`).join('');
+  const rows = ctxPhases().map(([ph,wk])=>`<tr><td class="l"><b>${esc(ph)}</b><br><span style="font-weight:400;color:#565F59;">${esc(wk)}</span></td>${CTX_COLS.map(([c])=>`<td contenteditable="true" class="sd-ed">${blank?'':esc(ctxGet(ctxId(pil,ph,c))).replace(/\n/g,'<br>')}</td>`).join('')}</tr>`).join('');
   return `<h2 class="sd-pil">${title}</h2><p class="sd-pd">${data?`<b>From the data:</b> ${data}<br>`:''}<b>Think about:</b> ${esc(areas.join(', '))}</p><table class="sd-ssk" style="--rh:${h}mm"><tr><th class="a">Phase</th><th class="st">Start: bring in what we did not have</th><th class="sp">Stop: what did not work</th><th class="k">Keep: what worked</th></tr>${rows}</table>`;
 }
 function seasonDocPages(s){
@@ -6499,22 +6502,29 @@ function seasonDocPages(s){
   const fld = rows.map(r=>{ const t = fieldingTotals([r.g]); return `<tr><td>R${esc(r.round)}</td><td>${esc(r.opp)}</td><td class="sd-ed" contenteditable="true">${t.n?t.taken:''}</td><td class="sd-ed" contenteditable="true">${t.n?t.dropped:''}</td><td class="sd-ed" contenteditable="true">${t.n&&r.g.fielding&&has(r.g.fielding.ro)?t.ro:''}</td><td class="sd-ed" contenteditable="true"></td></tr>`; }).join('');
   const P8 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · the pathway and fielding`, `<h2 class="sd-h">Across the three pillars</h2><ol class="sd-q">${QS.map((q,i)=>`<li>${q}<div contenteditable="true">${esc(ctxGet('q'+i)).replace(/\n/g,'<br>')}</div></li>`).join('')}</ol>
     <h2 class="sd-h">Fielding</h2><p class="sd-note" style="margin-top:0">Fielding is entered by the coaches. Figures shown are what was recorded in the app; correct them as needed.</p><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Rd</th><th>Opposition</th><th>Catches taken</th><th>Catches dropped</th><th>Run-outs</th><th>Coach notes</th></tr>${fld}</table></div>`);
-  const P9 = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · what the players said about the program`, `<h2 class="sd-h">From the players</h2>${psProgramFeedbackHtml(s)}`);
+  const P9 = !isYouth() ? null : sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · what the players said about the program`, `<h2 class="sd-h">From the players</h2>${psProgramFeedbackHtml(s)}`);
   const plist = playersList(s).map(p=>({p, n:(S().playerNotes||{})[p.key]||{}}));
   const PP = sdPage(title, 'SEASON REVIEW · COACHES', `Coaches' copy · our coach review of each player`, `<h2 class="sd-h">Players</h2>${plist.length?`<div class="sd-box sd-tight"><table class="sd-t"><tr><th style="width:30mm">Player</th><th>Batting</th><th>Bowling</th><th style="width:22mm">Interview</th></tr>${plist.map(({p,n})=>`<tr><td><b>${esc(p.name)}</b></td><td>${esc((n.bat||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${esc((n.bowl||'').trim()).replace(/\n/g,'<br>')||'–'}</td><td>${psDone(S(),p.key)?'Done':'–'}</td></tr>`).join('')}</table></div><p class="sd-note">Written on each player's page in the Players tab.</p>`:'<p class="sd-note">No players yet.</p>'}`);
-  return {title, summary:[P1], full:pages, coach:[P5,P7,P8,PP,P9]};
+  return {title, summary:[P1], full:pages, coach:[P5,P7,P8,PP,P9].filter(Boolean)};
 }
-const PROGRAM_PURPOSE = {
+const PURPOSE_YOUTH = {
   purpose:"To win national championships and develop the next generation of Queensland cricketers, on and off the field.",
   focus:[
     ['Perform under pressure','Create an environment that exposes players to pressure and gives them the skills to work through it when it matters.'],
     ['Prepare for the next level','Give players the tools and understanding to step into a Bulls or Heat environment if and when the opportunity comes, so it is not a surprise.'],
     ['Own their journey','Develop self-determining cricketers who understand their own development and do not rely on coaches and staff.']]};
+const PURPOSE_XI = {
+  purpose:"To provide more game opportunities for players to perform at the next level.",
+  focus:[
+    ['An opportunity to perform under pressure, in games, against a higher level',''],
+    ['An opportunity to develop our next identified group of players for the Bulls and Heat',''],
+    ['Close the gap between Premier Cricket and first-class cricket','']]};
+function programPurpose(){ return isXI() ? PURPOSE_XI : PURPOSE_YOUTH; }
 function purposeDocHtml(){
-  return `<h2 class="sd-h">Our purpose and focus</h2><div class="sd-box" style="border-left:4px solid #E0A23E;"><p style="margin:4px 0 6px;font-size:11px;font-weight:800;color:#6E1B3C;">${esc(PROGRAM_PURPOSE.purpose)}</p><ol style="margin:0;padding-left:20px;font-size:10px;line-height:1.45;">${PROGRAM_PURPOSE.focus.map(([a,b])=>`<li style="margin-bottom:3px;"><b>${esc(a)}.</b> ${esc(b)}</li>`).join('')}</ol></div>`;
+  return `<h2 class="sd-h">Our purpose and focus</h2><div class="sd-box" style="border-left:4px solid #E0A23E;"><p style="margin:4px 0 6px;font-size:11px;font-weight:800;color:#6E1B3C;">${esc(programPurpose().purpose)}</p><ol style="margin:0;padding-left:20px;font-size:10px;line-height:1.45;">${programPurpose().focus.map(([a,b])=>`<li style="margin-bottom:3px;"><b>${esc(a)}${b?'.':''}</b> ${esc(b)}</li>`).join('')}</ol></div>`;
 }
 function purposeFillHtml(){
-  return `<div class="purpose"><div class="pk">Our purpose and focus</div><div class="pp">${esc(PROGRAM_PURPOSE.purpose)}</div><div class="pf">${PROGRAM_PURPOSE.focus.map(([a,b],i)=>`<div><b>${i+1}. ${esc(a)}</b><span>${esc(b)}</span></div>`).join('')}</div></div>`;
+  return `<div class="purpose"><div class="pk">Our purpose and focus</div><div class="pp">${esc(programPurpose().purpose)}</div><div class="pf">${programPurpose().focus.map(([a,b],i)=>`<div><b>${i+1}. ${esc(a)}</b>${b?`<span>${esc(b)}</span>`:''}</div>`).join('')}</div></div>`;
 }
 /* ============================= FILL-IN FILES (staff sheet, player questions) =============================
    One self-contained HTML file each. The person types into it on any laptop, presses Save, and gets the same
@@ -6621,11 +6631,11 @@ function downloadHtml(name, html){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([html],{type:'text/html'})); a.download = name; document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },500);
 }
 function staffFillCfg(){
-  const phases = CTX_PHASES.map(([n,w],i)=>({id:'ph'+i, label:n, sub:w, fields:CTX_COLS.map(([c,l])=>({k:c, label:l.split(':')[0], hint:l.split(': ')[1]||'', cls:{s:'start',p:'stop',k:'keep'}[c], ph:'What comes to mind for '+n.toLowerCase()+'?'}))}));
+  const phases = ctxPhases().map(([n,w],i)=>({id:'ph'+i, label:n, sub:w, fields:CTX_COLS.map(([c,l])=>({k:c, label:l.split(':')[0], hint:l.split(': ')[1]||'', cls:{s:'start',p:'stop',k:'keep'}[c], ph:'What comes to mind for '+n.toLowerCase()+'?'}))}));
   return {id:'staff-'+P()+'-'+S().id, file:`${fileTag()}-Program-Review-Staff-Sheet`, kicker:'Program review · staff pre-fill', title:`${progName()} Season ${S().name}`,
     meta:'Your own notes for our program review. We agree the final view together in the room.',
-    nameLabel:'Your name', intro:`<b>Before the program review meeting.</b> Choose a pillar, then a phase, and add what comes to mind. <b>Start</b> is what we should bring in that we did not have. <b>Stop</b> is what did not work. <b>Keep</b> is what worked and stays. Press <b>Save my answers</b> when you are done and bring the saved file with you.`,
-    groups:[...CTX_PILLARS.map(([pil,title,areas])=>({id:pil, title:title.replace(/^\d\.\s*/,''), short:title.replace(/^\d\.\s*/,''), think:areas.join(', '), mode:'tabs', items:phases.map(x=>({...x}))})),
+    nameLabel:'Your name', intro:`<b>Before the program review meeting.</b> Choose a pillar${isYouth()?', then a phase,':''} and add what comes to mind. <b>Start</b> is what we should bring in that we did not have. <b>Stop</b> is what did not work. <b>Keep</b> is what worked and stays. Press <b>Save my answers</b> when you are done and bring the saved file with you.`,
+    groups:[...CTX_PILLARS.map(([pil,title,areas])=>({id:pil, title:title.replace(/^\d\.\s*/,''), short:title.replace(/^\d\.\s*/,''), think:areas.join(', '), mode:isYouth()?'tabs':'stack', items:isYouth()?phases.map(x=>({...x})):phases.map(x=>({...x, label:'', sub:''}))})),
       {id:'q', title:'Across the program', short:'Guiding questions', mode:'stack', note:'Looking across all three pillars and all four phases.', items:CTX_QS.map((q,i)=>({id:'q'+i, label:q, fields:[{k:'a', label:'Your answer', cls:'q'}]}))}]};
 }
 function playerFillCfg(){
@@ -6698,12 +6708,12 @@ function psGameRows(s, key){
 function playersTab(s){
   const list = playersList(s), total = psIds().length;
   if(!list.length) return `<div class="empty-state"><div class="empty-title">No players yet</div><div class="muted">Players appear here once a match has batting or bowling figures.</div></div>`;
-  return `<div class="panel"><div class="panel-head"><div class="panel-title">Players</div><div class="muted" style="font-size:13px;">Open a player for their season data, the A4 page for each game, and their own review.</div></div>
-    <div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th>Games</th><th>Batting</th><th>Bowling</th><th>Own review</th><th></th></tr></thead><tbody>
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">Players</div><div class="muted" style="font-size:13px;">Open a player for their season data, the A4 page for each game${isYouth()?', and their own review':', and your comments on their season'}.</div></div>
+    <div class="table-wrap"><table class="stat-table"><thead><tr><th>Player</th><th>Games</th><th>Batting</th><th>Bowling</th>${isYouth()?'<th>Own review</th>':''}<th></th></tr></thead><tbody>
     ${list.map(p=>{ const rows = psGameRows(s, p.key), n = psDone(s, p.key);
       return `<tr style="cursor:pointer" onclick="openSeasonPlayer('${esc(p.key)}')"><td><b>${esc(p.name)}</b></td><td>${rows.length}</td>
       <td>${p.bat&&p.bat.inns?`${p.bat.runs} runs${p.bat.avg!=null?` at ${f1(p.bat.avg)}`:''}`:'–'}</td><td>${p.bowl&&p.bowl.balls?`${p.bowl.wkts} wkts${p.bowl.avg!=null?` at ${f1(p.bowl.avg)}`:''}`:'–'}</td>
-      <td>${n?`${n} of ${total} answered`:'Not started'}</td><td>›</td></tr>`; }).join('')}
+      ${isYouth()?`<td>${n?`${n} of ${total} answered`:'Not started'}</td>`:''}<td>›</td></tr>`; }).join('')}
     </tbody></table></div></div>`;
 }
 function openSeasonPlayer(key){ view.stab = 'players'; view.pl = key; render(); window.scrollTo(0,0); }
@@ -6725,21 +6735,26 @@ function playerPage(key){
   const kk = esc(key);
   return `<div style="margin:0 0 12px;"><button class="ghost-btn" onclick="closeSeasonPlayer()">‹ All players</button></div>
   <div class="panel"><div class="panel-head"><div class="panel-title">${esc(p.name)}</div>
-    <div class="export-bar" style="margin:0;"><button class="primary-btn" onclick="openPlayerSeasonDoc('${kk}','review')">Player review (A4)</button><button class="ghost-btn" onclick="openPlayerSeasonDoc('${kk}','sheet')">Interview questions (A4)</button></div></div>
+    <div class="export-bar" style="margin:0;"><button class="primary-btn" onclick="openPlayerSeasonDoc('${kk}','review')">Player review (A4)</button>${isYouth()?`<button class="ghost-btn" onclick="openPlayerSeasonDoc('${kk}','sheet')">Interview questions (A4)</button>`:''}</div></div>
     <div class="stat-row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">${stats.join('') || '<div class="muted">No figures yet.</div>'}</div></div>
   <div class="panel"><div class="panel-head"><div class="panel-title">Game by game</div></div>
     ${rows.length ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Round</th><th>Opponent</th><th>Batting</th><th>Bowling</th><th>A4 page</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td><td>${r.pages?`<button class="ghost-btn" onclick="openGamePlayerDoc('${r.g.id}','${kk}')">Open</button>`:'<span class="muted" style="font-size:12px;">No ball-by-ball yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">No games yet.</div>'}</div>
-  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Send the questions before the Teams call, then enter a summary of their answers after the discussion.</div></div>
+  ${isYouth()?`  <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Send the questions before the Teams call, then enter a summary of their answers after the discussion.</div></div>
     <p class="muted" style="font-size:13px;margin:6px 0 0;">${esc(PS_PREFACE)}</p>
-    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)+`<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;"><span class="muted">Came up:</span>${PS_AREAS.map(([ak,al])=>`<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;"><input type="checkbox" ${a['tick_'+sec.id+'_'+ak]?'checked':''} onchange="setPSelf('${kk}','tick_${sec.id}_${ak}',this.checked?'1':'')">${esc(al)}</label>`).join('')}</div>`).join('')}`).join('')}</div>
+    ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)+`<div style="display:flex;gap:16px;flex-wrap:wrap;margin-top:6px;font-size:12.5px;"><span class="muted">Came up:</span>${PS_AREAS.map(([ak,al])=>`<label style="display:inline-flex;gap:5px;align-items:center;cursor:pointer;"><input type="checkbox" ${a['tick_'+sec.id+'_'+ak]?'checked':''} onchange="setPSelf('${kk}','tick_${sec.id}_${ak}',this.checked?'1':'')">${esc(al)}</label>`).join('')}</div>`).join('')}`).join('')}</div>`:''}
   ${playerDataReview(key)}
-  <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
-    ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`;
+  ${isYouth()?`  <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
+    ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`:''}`;
 }
 function playerDataReview(key){
   const s = SV(), p = playersList(s).find(x=>x.key===key); if(!p) return '';
   const notes = (S().playerNotes||{})[key]||{};
   const parts = [['bat','Batting',p.bat],['bowl','Bowling',p.bowl]].filter(x=>x[2] && x[2].entries && x[2].entries.length);
+  if(isXI()){
+    const rv = parts.flatMap(([disc,label,x])=>x.entries.map(e=>`<div class="review-item"><div class="ri-head"><div class="ri-title">${esc(gameTitle(e.game))} · ${label}</div><div style="display:flex;gap:14px;align-items:baseline;"><span class="ri-fig">${esc(disc==='bat'?batFig(e.item):bowlFig(e.item))}</span><button class="link-btn" onclick="openMatchPlayer('${e.game.id}','${e.item.id}','${disc}')">Edit</button></div></div><div class="ri-text ${cleanReview(e.item.review)?'':'empty'}">${esc(cleanReview(e.item.review)||'No review written.')}</div></div>`)).join('');
+    return `<div class="panel"><div class="panel-head"><div class="panel-title">Coach comments on the season</div><div class="muted" style="font-size:13px;">Written for whatever number of games the player had.</div></div>
+    <textarea class="xl" style="min-height:120px;" oninput="setNote('${esc(key)}','season',this.value)">${esc(notes.season||'')}</textarea>${rv?`<h3 style="margin:16px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">Match reviews</h3>${rv}`:''}</div>`;
+  }
   if(!parts.length) return '';
   return `<div class="panel"><div class="panel-head"><div class="panel-title">Coach review</div><div class="muted" style="font-size:13px;">Your summary of the season, then the match reviews it comes from.</div></div>
   ${parts.map(([disc,label,x])=>`<div style="margin-top:12px;">
@@ -6767,6 +6782,7 @@ function playerSeasonDocPages(key, mode){
   const revs = [];
   [['bat','Batting',p.bat],['bowl','Bowling',p.bowl]].forEach(([d,l,x])=>{ if(x&&x.entries) x.entries.forEach(e=>{ const txt = cleanReview(e.item.review); if(txt) revs.push({g:e.game,l,fig:d==='bat'?batFig(e.item):bowlFig(e.item),txt}); }); });
   const revH = r=>`<div class="sd-box" style="margin-top:8px;"><div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:800;margin:2px 0 3px;"><span>${esc(gameTitle(r.g))} · ${r.l}</span><span style="color:#6E1B3C;">${esc(r.fig)}</span></div><div style="font-size:10.5px;line-height:1.45;">${para(r.txt)}</div></div>`;
+  const seasonNote = (notes.season||'').trim();
   const answered = PS_SECTIONS.some(x=>x.qs.some(([k])=>(a[x.id+'_'+k]||'').trim()));
   const pages = [];
   const ansH = x=>x.qs.filter(([k])=>(a[x.id+'_'+k]||'').trim()).map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:6px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div class="sd-words" style="min-height:0;margin-top:2px;font-size:10.5px;">${para(a[x.id+'_'+k].trim())}</div>`).join('');
@@ -6778,6 +6794,13 @@ function playerSeasonDocPages(key, mode){
   } else {
     const own = answered ? PS_SECTIONS.map(x=>{ const h = ansH(x); const cv = covered(x); return h?`<h3 style="margin:12px 18px 0;font-size:12px;color:#6E1B3C;text-transform:uppercase;letter-spacing:.05em;">${esc(x.title)}</h3>${h}${cv?`<p class="sd-note" style="margin-top:2px;">Came up: ${esc(cv)}</p>`:''}`:''; }).join('') : '<p class="sd-note">The interview summary has not been entered yet. Add it on the player\'s page in the Players tab.</p>';
     pages.push(sdPage(title, kind, meta, `${stripH}${gtab}<h2 class="sd-h">Player's own review (summary of our discussion)</h2>${own}`));
+    if(isXI()){
+      const first = revs.slice(0,3), rest = revs.slice(3);
+      pages.length = 0;
+      pages.push(sdPage(title, kind, meta, `${stripH}${gtab}${seasonNote?`<h2 class="sd-h">Coach comments on the season</h2><div class="sd-words" style="min-height:0;font-size:10.5px;">${para(seasonNote)}</div>`:''}${first.length?`<h2 class="sd-h">Match reviews</h2>`+first.map(revH).join(''):''}`));
+      for(let i=0;i<rest.length;i+=5) pages.push(sdPage(title, kind, meta, `<h2 class="sd-h">Match reviews (continued)</h2>`+rest.slice(i,i+5).map(revH).join('')));
+      return pages;
+    }
     const first = revs.slice(0,3), rest = revs.slice(3);
     if(coachH || first.length) pages.push(sdPage(title, kind, meta, `${coachH?`<h2 class="sd-h">Coach summary</h2>${coachH}`:''}${first.length?`<h2 class="sd-h">Match reviews</h2>`+first.map(revH).join(''):''}`));
     for(let i=0;i<rest.length;i+=5) pages.push(sdPage(title, kind, meta, `<h2 class="sd-h">Match reviews (continued)</h2>`+rest.slice(i,i+5).map(revH).join('')));
