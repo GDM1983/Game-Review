@@ -60,6 +60,7 @@
   .snap-role{font-size:14.5px;color:rgba(244,241,232,0.72);margin-top:6px;}
   .snap-role a{color:var(--gold);font-weight:600;text-decoration:none;}
   .snap-role a:hover{text-decoration:underline;}
+  details.acc>summary::-webkit-details-marker{display:none} details.acc[open]>summary span:last-child{transform:rotate(90deg);display:inline-block}
   .snap-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:22px;}
   @media (max-width:720px){.snap-grid{grid-template-columns:repeat(2,1fr);} .hero{padding:18px 18px 22px;} .snap-name{font-size:28px;}}
   .snap-card{background:rgba(244,241,232,0.07);border:1px solid rgba(244,241,232,0.14);border-radius:14px;padding:14px 15px;}
@@ -1253,7 +1254,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v131';
+const APP_BUILD = 'v132';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6272,26 +6273,20 @@ function seasonReportTab(s){
   const sv = SV(), has_ = sv.games.length;
   let prev = '';
   if(has_){ try{ prev = docFrame(seasonDocPages(sv).summary, `${progName()} season summary`, SD_CSS); }catch(e){ console.warn(e); prev = '<div class="muted">Could not build the preview: '+esc((e&&e.message)||e)+'</div>'; } }
+  const wordsN = [s.seasonSummary, s.coachReflections].filter(x=>(x||'').trim()).length;
+  const inputs = accHtml('Season summary and coach reflections', wordsN?`${wordsN} of 2`:'', `<label class="field-label" style="display:block;">${LE('sr.seasonSummary')}</label><textarea class="xl" oninput="setS('seasonSummary',this.value)">${esc(s.seasonSummary)}</textarea><label class="field-label" style="display:block;margin-top:10px;">${LE('sr.reflections')}</label><textarea class="xl" oninput="setS('coachReflections',this.value)">${esc(s.coachReflections)}</textarea>`)
+    + purposeDetails() + coachCtxDetails();
   return `
-  <div class="export-bar">
-    <button class="primary-btn" onclick="openSeasonDoc('summary')">Summary (1 page)</button>
-    <button class="ghost-btn" onclick="openSeasonDoc('full')">In depth</button>
-    <button class="ghost-btn" onclick="openSeasonDoc('coach')">Coaches copy</button>
-    <button class="ghost-btn" onclick="openSeasonPack()">Full season pack (save)</button>
-    <button class="ghost-btn" onclick="openStaffFill()">Staff sheet (fill-in file)</button>
-    ${isYouth()?'<button class="ghost-btn" onclick="openPlayerFill()">Player questions (fill-in file)</button>':''}
-    <button class="ghost-btn" onclick="copyReport(seasonSummaryBlocks(SV()))">Copy summary for email</button>
-  </div>
-  <div class="panel-note" style="margin:0 0 12px;color:var(--muted,#565F59);font-size:13px;">Built from the season's matches${(SV()!==S())?` (${esc(fmtShort(view.fmt))} only)`:''}. Choose a version, then Print or save PDF. Your own words below appear on the Coaches copy only.</div>
-  <div class="two-col">
-    <div class="panel"><div class="panel-head"><div class="panel-title">${LE('sr.seasonSummary')}</div></div>
-      <textarea class="xl" oninput="setS('seasonSummary',this.value)">${esc(s.seasonSummary)}</textarea></div>
-    <div class="panel"><div class="panel-head"><div class="panel-title">${LE('sr.reflections')}</div></div>
-      <textarea class="xl" oninput="setS('coachReflections',this.value)">${esc(s.coachReflections)}</textarea></div>
-  </div>
-  ${purposePanel()}
-  ${coachCtxPanel()}
-  ${prev ? `<div class="sd-frame" style="margin-top:12px;">${prev}</div>` : ''}`;
+  <div class="panel"><div class="panel-head"><div class="panel-title">Season documents</div><div class="muted" style="font-size:13px;">Built from the season's matches${(SV()!==S())?` (${esc(fmtShort(view.fmt))} only)`:''}. Each opens as A4 pages to print or save as PDF.</div></div>
+    <div class="export-bar" style="margin:6px 0 0;justify-content:flex-start;">
+      <button class="primary-btn" onclick="openSeasonDoc('summary')">Summary</button>
+      <button class="ghost-btn" onclick="openSeasonDoc('full')">In depth</button>
+      <button class="ghost-btn" onclick="openSeasonDoc('coach')">Coaches copy</button>
+      <button class="ghost-btn" onclick="openSeasonPack()">Full season pack</button>
+    </div>
+    ${isYouth()?`<div class="muted" style="font-size:12.5px;margin:16px 0 6px;font-weight:700;">Send out to prepare</div><div class="export-bar" style="margin:0;justify-content:flex-start;"><button class="ghost-btn" onclick="openStaffFill()">Staff sheet</button><button class="ghost-btn" onclick="openPlayerFill()">Player questions</button></div>`:''}</div>
+  <div class="panel"><div class="panel-head"><div class="panel-title">Coaches' input</div><div class="muted" style="font-size:13px;">Saved here and printed on the Coaches copy only.</div></div>${inputs}</div>
+  ${prev ? `<div class="panel"><div class="panel-head"><div class="panel-title">Summary preview</div><button class="tool-btn" onclick="copyReport(seasonSummaryBlocks(SV()))">Copy summary for email</button></div><div class="sd-frame">${prev}</div></div>` : ''}`;
 }
 
 /* ============================= SEASON REVIEW DOCUMENT =============================
@@ -6425,13 +6420,16 @@ const CTX_COLS = [['s','Start: bring in what we did not have'],['p','Stop: what 
 function ctxId(pil, area, c){ return pil+'_'+area.toLowerCase().replace(/[^a-z]+/g,'')+'_'+c; }
 function ctxGet(id){ return (((S().coachCtx)||{})[id]||'').trim(); }
 function setCtx(id, val){ const s = S(); s.coachCtx = s.coachCtx || {}; s.coachCtx[id] = val; touchSeason(s); live(); }
-function coachCtxPanel(){
+const ACC_SUM = 'cursor:pointer;display:flex;justify-content:space-between;align-items:center;gap:10px;padding:13px 2px;font-weight:800;color:var(--maroon,#6E1B3C);border-top:1px solid #E6E1D4;list-style:none;';
+function accHtml(title, count, inner){ return `<details class="acc"><summary style="${ACC_SUM}"><span>${esc(title)}</span><span class="muted" style="font-weight:600;font-size:12.5px;">${count?esc(count)+' ':''}›</span></summary><div style="padding:0 2px 14px;">${inner}</div></details>`; }
+function coachCtxDetails(){
   const s = S(), v = id=>esc(((s.coachCtx||{})[id])||'');
-  return `<div class="panel"><div class="panel-head"><div class="panel-title">Coaches' review of the program</div><div class="muted" style="font-size:13px;">Start, stop and keep for each pillar${isYouth()?', phase by phase':''}, and the four guiding questions. This is saved here and appears on the Coaches copy only.</div></div>
-  ${CTX_PILLARS.map(([pil,title,areas])=>`<details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:var(--maroon,#6E1B3C);padding:6px 0;">${esc(title)}</summary>
-    <div class="muted" style="font-size:12.5px;margin:4px 0 0;">Think about: ${esc(areas.join(', '))}</div>${ctxPhases().map(([a,wk])=>`<div style="margin:8px 0 2px;font-weight:700;font-size:13px;">${esc(a)} <span class="muted" style="font-weight:400;">(${esc(wk)})</span></div><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">${CTX_COLS.map(([c,l])=>`<div><div class="muted" style="font-size:11.5px;">${esc(l)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('${ctxId(pil,a,c)}',this.value)">${v(ctxId(pil,a,c))}</textarea></div>`).join('')}</div>`).join('')}</details>`).join('')}
-  <details style="margin-top:8px;"><summary style="cursor:pointer;font-weight:800;color:var(--maroon,#6E1B3C);padding:6px 0;">Across the program: guiding questions</summary>
-    ${CTX_QS.map((q,i)=>`<div style="margin:8px 0 2px;font-size:13px;font-weight:700;">${esc(q)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('q${i}',this.value)">${v('q'+i)}</textarea>`).join('')}</details></div>`;
+  const pillars = CTX_PILLARS.map(([pil,title,areas])=>{
+    const ids = ctxPhases().flatMap(([a])=>CTX_COLS.map(([c])=>ctxId(pil,a,c))), n = ids.filter(id=>ctxGet(id)).length;
+    return accHtml(title.replace(/^\d\.\s*/,''), n?`${n} of ${ids.length}`:'', `<div class="muted" style="font-size:12.5px;margin:0 0 4px;">Think about: ${esc(areas.join(', '))}</div>${ctxPhases().map(([a,wk])=>`${isYouth()?`<div style="margin:10px 0 2px;font-weight:700;font-size:13px;">${esc(a)} <span class="muted" style="font-weight:400;">(${esc(wk)})</span></div>`:''}<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;">${CTX_COLS.map(([c,l])=>`<div><div class="muted" style="font-size:11.5px;">${esc(l)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('${ctxId(pil,a,c)}',this.value)">${v(ctxId(pil,a,c))}</textarea></div>`).join('')}</div>`).join('')}`);
+  }).join('');
+  const qn = CTX_QS.filter((q,i)=>ctxGet('q'+i)).length;
+  return pillars+accHtml('Across the program: guiding questions', qn?`${qn} of ${CTX_QS.length}`:'', CTX_QS.map((q,i)=>`<div style="margin:8px 0 2px;font-size:13px;font-weight:700;">${esc(q)}</div><textarea class="xl" style="min-height:64px;" oninput="setCtx('q${i}',this.value)">${v('q'+i)}</textarea>`).join(''));
 }
 function sdPillar(title, data, areas, h, pil, blank){
   const rows = ctxPhases().map(([ph,wk])=>`<tr><td class="l"><b>${esc(ph)}</b><br><span style="font-weight:400;color:#565F59;">${esc(wk)}</span></td>${CTX_COLS.map(([c])=>`<td contenteditable="true" class="sd-ed">${blank?'':esc(ctxGet(ctxId(pil,ph,c))).replace(/\n/g,'<br>')}</td>`).join('')}</tr>`).join('');
@@ -6534,12 +6532,12 @@ function setPurpose(kind, i, j, val){
   touchSeason(s); live();
 }
 function resetPurpose(){ const s = S(); delete s.purpose; touchSeason(s); render(); }
-function purposePanel(){
+function purposeDetails(){
   const p = programPurpose(), slots = purposeSlots();
-  return `<div class="panel"><div class="panel-head"><div class="panel-title">Purpose and focus</div><div class="muted" style="font-size:13px;">Printed at the top of the Coaches copy, the staff sheet and the player questions. Edit the wording here.</div></div>
-  <label class="field-label" style="display:block;margin-top:8px;">Purpose</label><textarea class="xl" style="min-height:56px;" oninput="setPurpose('p',0,0,this.value)">${esc(p.purpose)}</textarea>
+  const inner = `<label class="field-label" style="display:block;">Purpose</label><textarea class="xl" style="min-height:56px;" oninput="setPurpose('p',0,0,this.value)">${esc(p.purpose)}</textarea>
   ${slots.map((f,i)=>`<label class="field-label" style="display:block;margin-top:10px;">Focus ${i+1}${i>=3?' (optional)':''}</label><input type="text" style="width:100%;padding:9px 10px;border:1px solid #D9D3C4;border-radius:8px;font:inherit;" value="${esc(f[0])}" oninput="setPurpose('f',${i},0,this.value)"><textarea class="xl" style="min-height:44px;margin-top:6px;" placeholder="Optional explanation" oninput="setPurpose('f',${i},1,this.value)">${esc(f[1])}</textarea>`).join('')}
-  <div style="margin-top:10px;"><button class="ghost-btn" onclick="resetPurpose()">Reset to the original wording</button></div></div>`;
+  <div style="margin-top:10px;"><button class="ghost-btn" onclick="resetPurpose()">Reset to the original wording</button></div>`;
+  return accHtml('Purpose and focus', '', inner);
 }
 function purposeDocHtml(){
   return `<h2 class="sd-h">Our purpose and focus</h2><div class="sd-box" style="border-left:4px solid #E0A23E;"><p style="margin:4px 0 6px;font-size:11px;font-weight:800;color:#6E1B3C;">${esc(programPurpose().purpose)}</p><ol style="margin:0;padding-left:20px;font-size:10px;line-height:1.45;">${programPurpose().focus.map(([a,b])=>`<li style="margin-bottom:3px;"><b>${esc(a)}${b?'.':''}</b> ${esc(b)}</li>`).join('')}</ol></div>`;
