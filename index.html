@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v123';
+const APP_BUILD = 'v124';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -6595,8 +6595,22 @@ function playerSeasonDocPages(key, mode){
   const gtab = rows.length ? `<h2 class="sd-h">Game by game</h2><div class="sd-box sd-tight"><table class="sd-t"><tr><th>Rd</th><th>Opponent</th><th>Batting</th><th>Bowling</th></tr>${rows.map(r=>`<tr><td>R${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td></tr>`).join('')}</table></div>` : '';
   const ans = id=> sheet ? `<div class="sd-ed" contenteditable="true" style="border-bottom:1px solid #D9D3C4;min-height:13mm;margin:2px 0 6px;"></div>` : `<div class="sd-words" style="min-height:12mm;margin:2px 0 6px;font-size:10.5px;">${esc((a[id]||'').trim()) || '<span style="color:#8A918C;">Not answered</span>'}</div>`;
   const sec = x=>`<h2 class="sd-h">${esc(x.title)}</h2>${x.qs.map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:6px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div style="margin:0 18px;">${ans(x.id+'_'+k)}</div>`).join('')}`;
-  const pages = [sdPage(title, kind, meta, `${stripH}${gtab}${sheet?'<p class="sd-note">Please answer in your own words before your interview. There are no right answers. We want to hear how you see your season.</p>':''}`+PS_SECTIONS.slice(0,1).map(sec).join(''))];
-  pages.push(sdPage(title, kind, meta, PS_SECTIONS.slice(1).map(sec).join('')));
+  const notes = (S().playerNotes||{})[key]||{}, para = x=>esc(x).replace(/\n/g,'<br>');
+  const coachH = [['bat','Batting',p.bat],['bowl','Bowling',p.bowl]].filter(([d])=>(notes[d]||'').trim()).map(([d,l])=>`<h3 style="margin:8px 18px 2px;font-size:11px;color:#6E1B3C;">${l}</h3><div class="sd-words" style="min-height:0;font-size:10.5px;margin-top:2px;">${para(notes[d].trim())}</div>`).join('');
+  const revs = [];
+  [['bat','Batting',p.bat],['bowl','Bowling',p.bowl]].forEach(([d,l,x])=>{ if(x&&x.entries) x.entries.forEach(e=>{ const txt = cleanReview(e.item.review); if(txt) revs.push({g:e.game,l,fig:d==='bat'?batFig(e.item):bowlFig(e.item),txt}); }); });
+  const revH = r=>`<div class="sd-box" style="margin-top:8px;"><div style="display:flex;justify-content:space-between;font-size:10.5px;font-weight:800;margin:2px 0 3px;"><span>${esc(gameTitle(r.g))} · ${r.l}</span><span style="color:#6E1B3C;">${esc(r.fig)}</span></div><div style="font-size:10.5px;line-height:1.45;">${para(r.txt)}</div></div>`;
+  const answered = PS_SECTIONS.some(x=>x.qs.some(([k])=>(a[x.id+'_'+k]||'').trim()));
+  const pages = [];
+  if(sheet){
+    pages.push(sdPage(title, kind, meta, `${stripH}${gtab}<p class="sd-note">Please answer in your own words before your interview. There are no right answers. We want to hear how you see your season.</p>`+PS_SECTIONS.slice(0,1).map(sec).join('')));
+    pages.push(sdPage(title, kind, meta, PS_SECTIONS.slice(1).map(sec).join('')));
+  } else {
+    pages.push(sdPage(title, kind, meta, `${stripH}${gtab}${coachH?`<h2 class="sd-h">Coach summary</h2>${coachH}`:''}`));
+    for(let i=0;i<revs.length;i+=5) pages.push(sdPage(title, kind, meta, `<h2 class="sd-h">Match reviews${revs.length>5?` (${Math.floor(i/5)+1})`:''}</h2>`+revs.slice(i,i+5).map(revH).join('')));
+    const ansH = x=>x.qs.filter(([k])=>(a[x.id+'_'+k]||'').trim()).map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:6px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div class="sd-words" style="min-height:0;margin-top:2px;font-size:10.5px;">${para(a[x.id+'_'+k].trim())}</div>`).join('');
+    pages.push(sdPage(title, kind, meta, `<h2 class="sd-h" style="margin-top:6px;">Player's own review (interview summary)</h2>`+(answered?PS_SECTIONS.map(x=>{ const h = ansH(x); return h?`<h3 style="margin:12px 18px 0;font-size:12px;color:#6E1B3C;text-transform:uppercase;letter-spacing:.05em;">${esc(x.title)}</h3>${h}`:''; }).join(''):'<p class="sd-note">The interview summary has not been entered yet. Add it on the player\'s page in the Players tab.</p>')));
+  }
   if(sheet) pages.push(sdPage(title, 'SEASON REVIEW · THE PROGRAM', meta, `<h2 class="sd-h">Your view of the program</h2><p class="sd-note">The program develops players on and off the field, prepares them for a Bulls or Heat environment, and exposes them to pressure while helping them work through it. Your answers help us improve it for the next group and are shared without your name.</p>${PS_PROG.map(([k,q])=>`<p class="sd-note" style="color:#1B1F1C;margin:10px 18px 0;font-weight:700;font-size:10.5px;">${esc(q)}</p><div style="margin:0 18px;">${ans('prog_'+k).replace('min-height:13mm','min-height:28mm')}</div>`).join('')}`));
   return pages;
 }
