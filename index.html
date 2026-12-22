@@ -1253,7 +1253,7 @@ function wtpAverages(s){
 function gameWtpAvg(g){ const v=WTP_KEYS.map(k=>g.wtp[k].rating).filter(x=>x>0); return v.length ? v.reduce((a,b)=>a+b,0)/v.length : 0; }
 
 /* ============================= SYNC STATUS / TOAST ============================= */
-const APP_BUILD = 'v122';
+const APP_BUILD = 'v123';
 const SYNC_TEXT = {cloud:'Saved to the cloud', saving:'Saving…', local:'Saved in this browser', signin:'Not signed in, safe in this browser', error:'Not saved to the cloud yet, safe in this browser'};
 function setSync(st){
   syncState = st;
@@ -1868,7 +1868,7 @@ function openMatch(id, tab){ DT_SEL = {}; SC_SEL = {}; view = resetView('match')
   { const g0 = (S()&&S().games||[]).find(x=>x.id===id); if(g0 && (g0.bbb || g0.analyst)){ try{ if(g0.analyst) anRepairNotes(g0.analyst); const a = (g0.analyst ? anDedupeSolo(g0) : false) | bbbRefile(g0); if(autoDismissals(g0) || a) touchGame(g0); }catch(e){} } } view.tab=tab||'summary'; openPlayers.clear(); render(); window.scrollTo(0,0); }
 function setTab(t){ view.tab = t; view.addingMetric=false; render(); }
 function setSTab(t){ view.stab = t; view.player = null; view.pl = null; render(); }
-function openPlayer(disc, key){ view.stab = disc; view.player = key; render(); window.scrollTo(0,0); }
+function openPlayer(disc, key){ view.stab = 'players'; view.pl = key; render(); window.scrollTo(0,0); }
 async function switchSeason(id){
   db.activeSeasonId = id; db.programSeason = db.programSeason||{}; db.programSeason[P()] = id; view = resetView('dashboard'); view.stab='trends';
   const s = S();
@@ -6161,12 +6161,11 @@ function fmtFilterBar(s){
 
 function renderSeasonReview(){
   const s = SV(), r = seasonRecordCounts(s);
-  const bat = battingSeason(s), bowl = bowlingSeason(s);
-  const tabs = [['trends',L('sr.trends')],['bat',L('sr.bat'),bat.length],['bowl',L('sr.bowl'),bowl.length],['players','Players',playersList(s).length],['report',L('sr.report')]];
+  const tabs = [['trends','Team'],['players','Players'],['report','Season report']];
+  if(!tabs.some(x=>x[0]===view.stab)) view.stab = 'trends';
+  const plist = playersList(s), pDone = plist.filter(p=>psDone(S(),p.key)>0).length;
   let body;
-  if(view.stab==='bat') body = view.player ? playerDetail('bat', view.player) : playerTable('bat', bat, s);
-  else if(view.stab==='bowl') body = view.player ? playerDetail('bowl', view.player) : playerTable('bowl', bowl, s);
-  else if(view.stab==='players') body = view.pl ? playerPage(view.pl) : playersTab(s);
+  if(view.stab==='players') body = view.pl ? playerPage(view.pl) : playersTab(s);
   else if(view.stab==='report') body = seasonReportTab(S());
   else body = trendsTab(s);
   return `
@@ -6178,8 +6177,8 @@ function renderSeasonReview(){
       <div class="snap-grid">
         <div class="snap-card"><div class="snap-label">${LE('stat.played')}</div><div class="snap-value">${r.played}</div></div>
         <div class="snap-card"><div class="snap-label">Won, lost, drawn</div><div class="snap-value">${r.Win}–${r.Loss}–${r.Draw+r.Tie}</div></div>
-        <div class="snap-card"><div class="snap-label">${LE('sr.bat')}</div><div class="snap-value">${bat.reduce((a,p)=>a+p.reviews,0)}</div></div>
-        <div class="snap-card"><div class="snap-label">${LE('sr.bowl')}</div><div class="snap-value">${bowl.reduce((a,p)=>a+p.reviews,0)}</div></div>
+        <div class="snap-card"><div class="snap-label">Players</div><div class="snap-value">${plist.length}</div></div>
+        <div class="snap-card"><div class="snap-label">Player reviews started</div><div class="snap-value">${pDone}<span style="font-size:.55em;opacity:.7;"> of ${plist.length}</span></div></div>
       </div>
     </div>
   </header>
@@ -6267,55 +6266,6 @@ function trendsTab(s){
       <div class="muted" style="font-size:12.5px;margin:-4px 0 10px;">${BOWL_MS_SEASON_NOTE}</div>
       <div class="stat-strip">${bowlMs.map(m=>box(m.count,m.type)).join('')||'<div class="muted">No milestone options.</div>'}</div>
     </div>
-  </div>`;
-}
-function playerTable(disc, rows, s){
-  s = s || SV();
-  if(!rows.length) return `<div class="empty-state"><div class="empty-title">No ${disc==='bat'?'batters':'bowlers'} yet</div></div>`;
-  const notes = S().playerNotes;
-  const summ = k=>((notes[k]||{})[disc]||'').trim() ? 'Written' : '–';
-  const head = disc==='bat'
-    ? ['Player','Inns','NO','Runs','Balls','Avg','S/R','HS','Dot %','4s/6s %','BPB','50+','100+','Reviews',L('sr.playerSummary')]
-    : ['Player','Overs','Mdns','Runs','Wkts','Avg','E/R','Best','Dot %','4s/6s %','BPB','Reviews',L('sr.playerSummary')];
-  const row = p=> disc==='bat'
-    ? [p.inns,p.no,p.runs,p.balls,f2(p.avg),f1(p.sr),p.hsText,p.dotPct,p.bndPct,p.bpb,p.fifties,p.hundreds,p.reviews]
-    : [p.overs,p.maidens,p.runs,p.wkts,f2(p.avg),f2(p.econ),p.bestText,p.dotPct,p.bndPct,p.bpb,p.reviews];
-  return `<div class="panel">
-    <div class="table-wrap"><table class="stat-table">
-      <thead><tr>${head.map(h=>`<th>${esc(h)}</th>`).join('')}</tr></thead>
-      <tbody>${rows.map(p=>`<tr class="click" tabindex="0" onclick="openPlayer('${disc}','${p.key}')" onkeydown="if(event.key==='Enter')openPlayer('${disc}','${p.key}')"><td class="name">${esc(p.name)}</td>${row(p).map(v=>`<td>${v}</td>`).join('')}<td class="rev">${summ(p.key)}</td></tr>`).join('')}</tbody>
-    </table></div>
-  </div>`;
-}
-function playerDetail(disc, key){
-  const s = SV();
-  const all = disc==='bat'?battingSeason(s):bowlingSeason(s);
-  const p = all.find(x=>x.key===key);
-  if(!p){ view.player=null; return playerTable(disc, all); }
-  const note = ((s.playerNotes[key]||{})[disc])||'';
-  const stats = disc==='bat'
-    ? [['Innings',p.inns],['Runs',p.runs],['Average',f2(p.avg)],['Balls faced',p.balls],['S/R',f1(p.sr)],['High score',p.hsText],['Dot ball %',p.dotPct],['4s/6s % of runs',p.bndPct],['Balls per boundary',p.bpb],['50+',p.fifties],['100+',p.hundreds]]
-    : [['Overs',p.overs],['Wickets',p.wkts],['Average',f2(p.avg)],['Runs conceded',p.runs],['Maidens',p.maidens],['E/R',f2(p.econ)],['Best',p.bestText],['Dot ball %',p.dotPct],['4s/6s % of runs',p.bndPct],['Balls per boundary',p.bpb]];
-  return `
-  <button class="tool-btn" style="margin-bottom:12px;display:inline-flex;align-items:center;gap:4px;" onclick="openPlayer('${disc}',null)">${backIcon()}All ${disc==='bat'?'batters':'bowlers'}</button>
-  <div class="panel">
-    <div class="panel-head"><div class="section-title" style="font-size:26px;">${esc(p.name)}</div></div>
-    <div class="stat-strip">${stats.map(([l,v])=>`<div class="stat-box"><div class="v">${v}</div><div class="l">${l}</div></div>`).join('')}</div>
-  </div>
-  <div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE('sr.playerSummary')}</div>
-      <button class="tool-btn" onclick="draftPlayerSummary('${disc}','${key}')">Draft from reviews</button></div>
-    <textarea class="xl" oninput="setNote('${key}','${disc}',this.value)">${esc(note)}</textarea>
-  </div>
-  <div class="panel">
-    <div class="panel-head"><div class="panel-title">${LE('sr.matchReviews')}</div></div>
-    ${p.entries.map(e=>`<div class="review-item">
-      <div class="ri-head"><div class="ri-title">${esc(gameTitle(e.game))}</div>
-        <div style="display:flex;gap:14px;align-items:baseline;"><span class="ri-fig">${esc(isLtd(e.game)?`${fmtShort(fmtOf(e.game))}: ${disc==='bat'?batFig(e.item):bowlFig(e.item)}`:(disc==='bat'?batFig(e.item):bowlFig(e.item)))}</span>
-        <button class="link-btn" onclick="openMatchPlayer('${e.game.id}','${e.item.id}','${disc}')">Edit</button></div></div>
-      ${(e.item.files||[]).length?`<div class="att-inline">${filesHtml(e.item.files)}</div>`:''}
-      <div class="ri-text ${cleanReview(e.item.review)?'':'empty'}">${esc(cleanReview(e.item.review)||'No review written.')}</div>
-    </div>`).join('')}
   </div>`;
 }
 function seasonReportTab(s){
@@ -6613,10 +6563,25 @@ function playerPage(key){
     <div class="stat-row" style="display:flex;gap:10px;flex-wrap:wrap;margin-top:10px;">${stats.join('') || '<div class="muted">No figures yet.</div>'}</div></div>
   <div class="panel"><div class="panel-head"><div class="panel-title">Game by game</div></div>
     ${rows.length ? `<div class="table-wrap"><table class="stat-table"><thead><tr><th>Round</th><th>Opponent</th><th>Batting</th><th>Bowling</th><th>A4 page</th></tr></thead><tbody>${rows.map(r=>`<tr><td>${esc(r.g.round||'–')}</td><td>${esc(r.g.opponent||'')}</td><td>${r.bl||'–'}</td><td>${r.wl||'–'}</td><td>${r.pages?`<button class="ghost-btn" onclick="openGamePlayerDoc('${r.g.id}','${kk}')">Open</button>`:'<span class="muted" style="font-size:12px;">No ball-by-ball yet</span>'}</td></tr>`).join('')}</tbody></table></div>` : '<div class="muted">No games yet.</div>'}</div>
+  ${playerDataReview(key)}
   <div class="panel"><div class="panel-head"><div class="panel-title">The player's own review</div><div class="muted" style="font-size:13px;">Give the player the interview questions before the meeting, then type or paste their answers here.</div></div>
     ${PS_SECTIONS.map(sec=>`<h3 style="margin:18px 0 0;color:var(--maroon,#6E1B3C);font-size:15px;">${esc(sec.title)}</h3>${sec.qs.map(([k,q])=>ta(sec.id+'_'+k,q)).join('')}`).join('')}</div>
   <div class="panel"><div class="panel-head"><div class="panel-title">The player's view of the program</div><div class="muted" style="font-size:13px;">These answers go to the Coaches copy of the season review, without the player's name.</div></div>
     ${PS_PROG.map(([k,q])=>ta('prog_'+k,q)).join('')}</div>`;
+}
+function playerDataReview(key){
+  const s = SV(), p = playersList(s).find(x=>x.key===key); if(!p) return '';
+  const notes = (S().playerNotes||{})[key]||{};
+  const parts = [['bat','Batting',p.bat],['bowl','Bowling',p.bowl]].filter(x=>x[2] && x[2].entries && x[2].entries.length);
+  if(!parts.length) return '';
+  return `<div class="panel"><div class="panel-head"><div class="panel-title">Coach review</div><div class="muted" style="font-size:13px;">Your summary of the season, then the match reviews it comes from.</div></div>
+  ${parts.map(([disc,label,x])=>`<div style="margin-top:12px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;"><h3 style="margin:0;color:var(--maroon,#6E1B3C);font-size:15px;">${label} summary</h3><button class="tool-btn" onclick="draftPlayerSummary('${disc}','${esc(key)}')">Draft from reviews</button></div>
+    <textarea class="xl" style="min-height:90px;margin-top:6px;" oninput="setNote('${esc(key)}','${disc}',this.value)">${esc(notes[disc]||'')}</textarea>
+    ${x.entries.map(e=>`<div class="review-item"><div class="ri-head"><div class="ri-title">${esc(gameTitle(e.game))}</div><div style="display:flex;gap:14px;align-items:baseline;"><span class="ri-fig">${esc(disc==='bat'?batFig(e.item):bowlFig(e.item))}</span><button class="link-btn" onclick="openMatchPlayer('${e.game.id}','${e.item.id}','${disc}')">Edit</button></div></div>
+      ${(e.item.files||[]).length?`<div class="att-inline">${filesHtml(e.item.files)}</div>`:''}
+      <div class="ri-text ${cleanReview(e.item.review)?'':'empty'}">${esc(cleanReview(e.item.review)||'No review written.')}</div></div>`).join('')}
+  </div>`).join('')}</div>`;
 }
 function playerSeasonDocPages(key, mode){
   const s = SV(), p = playersList(s).find(x=>x.key===key); if(!p) return [];
